@@ -87,6 +87,9 @@ interface AssistantStore {
   /** Orb fixed position: "top" or "bottom". Default: "top". */
   orbPosition: "top" | "bottom";
   setOrbPosition: (pos: "top" | "bottom") => void;
+  /** The orb slides aside when the mouse comes near it. Default: on. */
+  orbDodge: boolean;
+  setOrbDodge: (on: boolean) => void;
   /** Orb background capsule style: "classic" or "pebble". Default: "classic". */
   orbCapsuleStyle: "classic" | "pebble";
   setOrbCapsuleStyle: (style: "classic" | "pebble") => void;
@@ -265,6 +268,11 @@ export const useAssistant = create<AssistantStore>((set) => ({
   setOrbPosition: (p) => {
     try { localStorage.setItem("nexus:orb_position", p); } catch (_) {}
     set({ orbPosition: p });
+  },
+  orbDodge: typeof localStorage !== "undefined" ? localStorage.getItem("nexus:orb_dodge") !== "0" : true,
+  setOrbDodge: (on) => {
+    try { localStorage.setItem("nexus:orb_dodge", on ? "1" : "0"); } catch (_) {}
+    set({ orbDodge: on });
   },
   orbCapsuleStyle: typeof localStorage !== "undefined" ? ((localStorage.getItem("nexus:orb_capsule_style") as "classic" | "pebble") || "pebble") : "pebble",
   setOrbCapsuleStyle: (s) => {

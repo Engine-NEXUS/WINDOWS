@@ -1316,6 +1316,7 @@ pub fn run() {
             stage::stage_heartbeat,
             stage::stage_take_pending_transcript,
             stage::stage_set_hitboxes,
+            stage::stage_cursor_pos,
             stage::stage_hide_kill,
             ghost::ghost_enter,
             ghost::ghost_exit,

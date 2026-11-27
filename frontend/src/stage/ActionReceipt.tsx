@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { actionReceiptSlot } from "./layoutSlots";
+import { getOrbFollow, placeReceipt, subscribeOrbFollow } from "./orbFollow";
 import {
   formatReceiptHeadline,
   normalizeReceiptPayload,
@@ -66,6 +67,10 @@ export function ActionReceipt() {
 
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  // The orb the card hangs under: when the orb was on screen as the receipt arrived, the card goes where the orb goes
+  // (sideways with its dodge) and leaves with it when it closes.
+  const orb = useSyncExternalStore(subscribeOrbFollow, getOrbFollow, getOrbFollow);
+  const attachedRef = useRef(false);
 
   const clearTimer = () => {
     if (timerRef.current) {
@@ -86,6 +91,7 @@ export function ActionReceipt() {
         const parsed = normalizeReceiptPayload(event.payload);
         if (parsed) {
           clearTimer();
+          attachedRef.current = getOrbFollow().shown;
           setReceipt(parsed);
           setVisible(true);
           timerRef.current = setTimeout(() => {
@@ -141,8 +147,9 @@ export function ActionReceipt() {
         w: typeof window !== "undefined" ? window.innerWidth : 1920,
         h: typeof window !== "undefined" ? window.innerHeight : 1080,
       });
-      const centerX = slot.x + slot.w / 2;
-      el.style.transform = `translate(${centerX}px, ${slot.y}px) translateX(-50%)`;
+      const place = placeReceipt(getOrbFollow(), attachedRef.current, slot.y, el.offsetHeight || slot.h);
+      const centerX = slot.x + slot.w / 2 + place.dx;
+      el.style.transform = `translate(${centerX}px, ${place.y}px) translateX(-50%)`;
     } else if (rect) {
       const centerX = typeof window !== "undefined" ? window.innerWidth / 2 : rect.x / dpr + rect.w / dpr / 2;
       const bottomY = (rect.y + rect.h) / dpr;
@@ -164,7 +171,15 @@ export function ActionReceipt() {
 
   useEffect(() => {
     applyPosition(containerRef.current);
-  }, [rect, renderedReceipt, visible]);
+  }, [rect, renderedReceipt, visible, orb]);
+
+  // The orb closed: the card goes up with it (applyPosition parks it above the screen) and fades out.
+  useEffect(() => {
+    if (attachedRef.current && !orb.shown && visible) {
+      clearTimer();
+      setVisible(false);
+    }
+  }, [orb.shown, visible]);
 
   useEffect(() => {
     const handleResize = () => applyPosition(containerRef.current);

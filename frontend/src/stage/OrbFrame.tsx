@@ -6,6 +6,8 @@ import { stepWatchdog, INITIAL_WATCHDOG_STATE, type WatchdogState } from "../net
 import { initialGhostOrbState, stepGhostOrb, type GhostOrbState } from "../net/orbPolicy";
 import { isGhostParked } from "../net/ghostHotMic";
 import { initSpeechStage, setSpeechOrbReady } from "../audio/speechStage";
+import { DODGE_START, stepDodge, type DodgeBox, type DodgeState } from "./orbDodge";
+import { setOrbFollow } from "./orbFollow";
 
 function isTauri(): boolean {
   return typeof (window as any).__TAURI_INTERNALS__ !== "undefined";
@@ -692,6 +694,8 @@ export function OrbFrame() {
   // unaffected — direct CSSOM property assignment isn't inline-style
   // text parsing, so it isn't subject to this restriction.
   const hasPositionedRef = useRef(false);
+  const dodgeRef = useRef(0);
+  const orbDodge = useAssistant((s) => s.orbDodge);
   const applyRect = (el: HTMLDivElement | null, r: OrbRect | null, shown: boolean, pos: string) => {
     if (!el || !r) return;
     const dpr = window.devicePixelRatio || 1;
@@ -713,10 +717,10 @@ export function OrbFrame() {
       el.style.height = `${pebbleH}px`;
       el.style.top = pos === "top" ? "0px" : "";
       el.style.bottom = pos === "bottom" ? "0px" : "";
-      el.style.transform = "none";
+      el.style.transform = `translate3d(${dodgeRef.current}px, 0, 0)`;
       el.style.opacity = shown ? "1" : "0";
       el.style.pointerEvents = shown ? "auto" : "none";
-      el.style.transition = "opacity 0.3s ease";
+      el.style.transition = "opacity 0.3s ease, transform 0.26s cubic-bezier(0.22, 1, 0.36, 1)";
       return;
     }
 
@@ -731,10 +735,11 @@ export function OrbFrame() {
         ? (shown ? yCss : -hCss - 24)
         : (shown ? yCss : (typeof window !== "undefined" ? window.innerHeight : 1080) + 24);
 
+    const dx = dodgeRef.current;
     if (!hasPositionedRef.current) {
       // First mount: instant snap to target without flying from (0, 0)
       el.style.transition = "none";
-      el.style.transform = `translate3d(0, ${targetY}px, 0)`;
+      el.style.transform = `translate3d(${dx}px, ${targetY}px, 0)`;
       el.style.opacity = shown ? "1" : "0";
       el.style.pointerEvents = shown ? "auto" : "none";
       hasPositionedRef.current = true;
@@ -747,17 +752,72 @@ export function OrbFrame() {
     }
 
     el.style.transition = "transform 0.72s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.5s ease";
-    el.style.transform = `translate3d(0, ${targetY}px, 0)`;
+    el.style.transform = `translate3d(${dx}px, ${targetY}px, 0)`;
     el.style.opacity = shown ? "1" : "0";
     el.style.pointerEvents = shown ? "auto" : "none";
   };
   const frameRef = useRef<HTMLDivElement | null>(null);
+
+  // Dodge the mouse: the stage is click-through, so the page never sees the cursor. Rust reports it (stage_cursor_pos)
+  // and the pure rules in orbDodge.ts decide whether the orb steps left or right. Polls only while the orb is on screen.
+  useEffect(() => {
+    const reset = () => {
+      if (dodgeRef.current !== 0) {
+        dodgeRef.current = 0;
+        applyRect(frameRef.current, rect, isShown, orbPosition);
+        setOrbFollow({ dodge: 0 });
+      }
+    };
+    if (!orbDodge || !isShown || !rect || calibrating || !isTauri()) {
+      reset();
+      return;
+    }
+    let st: DodgeState = DODGE_START;
+    let busy = false;
+    const id = window.setInterval(() => {
+      if (busy) return;
+      busy = true;
+      void tauriInvoke("stage_cursor_pos")
+        .then((p) => {
+          const dpr = window.devicePixelRatio || 1;
+          const pebble = capsuleStyle === "pebble";
+          const box: DodgeBox = pebble
+            ? { left: (window.innerWidth - 301) / 2, width: 301, height: 105, screenW: window.innerWidth, screenH: window.innerHeight, pos: orbPosition }
+            : {
+                left: rect.x / dpr,
+                width: rect.w / dpr,
+                height: orbPosition === "top" ? rect.y / dpr + rect.h / dpr : rect.h / dpr,
+                screenW: window.innerWidth,
+                screenH: window.innerHeight,
+                pos: orbPosition,
+              };
+          const cursor = Array.isArray(p) ? { x: p[0] / dpr, y: p[1] / dpr } : null;
+          st = stepDodge(st, box, cursor, Date.now());
+          if (st.offset !== dodgeRef.current) {
+            dodgeRef.current = st.offset;
+            applyRect(frameRef.current, rect, isShown, orbPosition);
+            setOrbFollow({ dodge: st.offset });
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          busy = false;
+        });
+    }, 70);
+    return () => {
+      window.clearInterval(id);
+      reset();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orbDodge, isShown, rect, calibrating, orbPosition, capsuleStyle]);
   // The agent island sits below the wake orb: tell it how far down the capsule reaches (0 when it is hidden or at the bottom).
   useEffect(() => {
     const pebble = capsuleStyle === "pebble";
     const bottomCss = !rect ? 0 : pebble ? 105 : rect.y / (window.devicePixelRatio || 1) + rect.h / (window.devicePixelRatio || 1);
     const reach = isShown && orbPosition === "top" ? Math.round(bottomCss + 4) : 0;
     void tauriInvoke("agent_island_set_obstacle", { bottom: reach }).catch(() => {});
+    // The action receipt hangs under the same capsule and leaves with it.
+    setOrbFollow({ shown: isShown, top: orbPosition === "top", reach });
   }, [rect, isShown, orbPosition, capsuleStyle]);
   useEffect(() => {
     console.log(`[ORB-FRAME] state: isShown=${isShown} pos=${orbPosition} (assistantVisible=${assistantVisible}, ghost=${ghostActive}, stageOverride=${stageOverride})`);

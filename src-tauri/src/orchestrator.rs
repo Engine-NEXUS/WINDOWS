@@ -4723,7 +4723,13 @@ pub(crate) async fn dispatch_to_mcp_pub<R: Runtime>(
 
 /// Render the Ghostwriter sidebar card: target header + draft bubble +
 /// command hint. Same 400px overlay; blur + scrim already live.
-async fn show_ghostwriter_card<R: Runtime>(app: &AppHandle<R>) {
+///
+/// Ghostwriter is a MODE, not a page: this never opens the sidebar. It only refreshes the card
+/// when the user already has the sidebar open. Returns whether a card was drawn.
+async fn show_ghostwriter_card<R: Runtime>(app: &AppHandle<R>) -> bool {
+    if app.get_webview_window("sidebar").is_none() {
+        return false;
+    }
     let (contact, draft) = crate::ghostwriter::card_state()
         .unwrap_or((None, String::new()));
     let to_line = contact
@@ -4743,6 +4749,7 @@ async fn show_ghostwriter_card<R: Runtime>(app: &AppHandle<R>) {
         text,
     )
     .await;
+    true
 }
 
 /// Click the Nth on-screen actionable (Windows UIA grounding).
@@ -9884,7 +9891,7 @@ async fn run_ghostwriter_enter<R: Runtime>(
 ) -> Result<ProcessResult, String> {
     let (request_id, _) = install_new_request(Subsystem::LocalCommand);
     let reply = crate::ghostwriter::enter(contact);
-    show_ghostwriter_card(&app).await;
+    let _ = show_ghostwriter_card(&app).await;
     speak_line(&app, reply, &request_id);
     clear_active_request(&request_id);
     Ok(ProcessResult {
@@ -10541,12 +10548,14 @@ async fn run_ghostwriter_turn<R: Runtime>(
     let (request_id, _) = install_new_request(Subsystem::LocalCommand);
     match crate::ghostwriter::handle_turn(&transcript) {
         crate::ghostwriter::TurnOutcome::Dictated(_) => {
-            // Ink is visible on the card — no speech (never read the draft
-            // unasked; "read it back" exists for that).
-            show_ghostwriter_card(&app).await;
+            // Never read the draft unasked ("read it back" exists for that). With no card on screen
+            // (Ghostwriter never opens a page by itself) one short word tells the user it was taken.
+            if !show_ghostwriter_card(&app).await {
+                speak_line(&app, "Noted, sir.".to_string(), &request_id);
+            }
         }
         crate::ghostwriter::TurnOutcome::Replied(reply) => {
-            show_ghostwriter_card(&app).await;
+            let _ = show_ghostwriter_card(&app).await;
             speak_line(&app, reply, &request_id);
         }
         crate::ghostwriter::TurnOutcome::SendReady { contact, message } => {
@@ -10564,13 +10573,13 @@ async fn run_ghostwriter_turn<R: Runtime>(
                         // (clear_draft below is a tiny helper on the module.)
                         crate::ghostwriter::clear_draft();
                     }
-                    show_ghostwriter_card(&app).await;
+                    let _ = show_ghostwriter_card(&app).await;
                     if let Some(msg) = out {
                         speak_line(&app, msg, &request_id);
                     }
                 }
                 Err(e) => {
-                    show_ghostwriter_card(&app).await;
+                    let _ = show_ghostwriter_card(&app).await;
                     speak_line(
                         &app,
                         format!("Couldn't send, sir: {e}"),
@@ -10580,7 +10589,9 @@ async fn run_ghostwriter_turn<R: Runtime>(
             }
         }
         crate::ghostwriter::TurnOutcome::Exited(reply) => {
-            let _ = crate::commands::hide_sidebar(app.clone());
+            if app.get_webview_window("sidebar").is_some() {
+                let _ = crate::commands::hide_sidebar(app.clone());
+            }
             speak_line(&app, reply, &request_id);
         }
     }

@@ -300,7 +300,7 @@ impl Island {
             match mode {
                 Mode::Hidden => {
                     if let Some(w) = app.get_webview_window(LABEL) {
-                        let _ = w.hide();
+                        force_hide(&w);
                     }
                     self.hidden_since = Some(now);
                     self.ignoring = None;
@@ -320,6 +320,15 @@ impl Island {
             self.scale = scale;
             let _ = app.emit_to(LABEL, "agent_island:mode", payload);
         } else if mode == Mode::Hidden {
+            // Repair every tick: a window that is still on screen while the island is hidden is an invisible wall
+            // that takes every click over the browser's tabs (it was shown with raw Win32 calls, so tao's own hide
+            // can be a no-op). Click-through and hide are forced again until the window really is gone.
+            if let Some(w) = app.get_webview_window(LABEL) {
+                if really_visible(&w) {
+                    tracing::warn!("agent island: window still on screen while hidden, forcing it off");
+                    force_hide(&w);
+                }
+            }
             let since = *self.hidden_since.get_or_insert(now);
             if now.saturating_sub(since) >= HIDE_DESTROY_MS && app.get_webview_window(LABEL).is_some() {
                 let _ = crate::dyn_windows::destroy_window(app, LABEL);
@@ -440,6 +449,48 @@ fn set_click_through(win: &tauri::WebviewWindow, through: bool) -> Result<(), St
         }
     }
     Ok(())
+}
+
+/// Hide the island for real. The window is shown with raw `ShowWindow`, so tao's cached "visible" flag never learns
+/// about it and `hide()` alone can do nothing, leaving a transparent window that blocks clicks. So: click-through
+/// first (even if the hide fails the wall is gone), then tao's hide, then a raw `SW_HIDE`.
+fn force_hide(win: &tauri::WebviewWindow) {
+    let _ = set_click_through(win, true);
+    let _ = win.hide();
+    #[cfg(target_os = "windows")]
+    {
+        #[link(name = "user32")]
+        extern "system" {
+            fn ShowWindow(hwnd: isize, cmd: i32) -> i32;
+        }
+        const SW_HIDE: i32 = 0;
+        if let Ok(h) = win.hwnd() {
+            // SAFETY: plain user32 call on the island's own window handle.
+            unsafe {
+                ShowWindow(h.0 as isize, SW_HIDE);
+            }
+        }
+    }
+}
+
+/// Whether the island's window is really on screen (the OS answer, not tao's cached flag).
+fn really_visible(win: &tauri::WebviewWindow) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        #[link(name = "user32")]
+        extern "system" {
+            fn IsWindowVisible(hwnd: *mut std::ffi::c_void) -> i32;
+        }
+        if let Ok(h) = win.hwnd() {
+            // SAFETY: plain user32 query on the island's own window handle.
+            return unsafe { IsWindowVisible(h.0 as *mut std::ffi::c_void) } != 0;
+        }
+        false
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        win.is_visible().unwrap_or(false)
+    }
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -648,6 +699,22 @@ mod tests {
         let call = lines.iter().position(|l| l.contains("set_click_through(&w, want_ignore)")).expect("tick applies the style");
         let guard = lines.iter().position(|l| l.contains("if self.ignoring != Some(want_ignore)"));
         assert!(guard.is_none(), "the style must not be applied only when the state changed (line {call})");
+    }
+
+    /// The hidden island must really be off screen (an invisible window over the browser's tabs swallows clicks):
+    /// the hide goes through `force_hide` (click-through, tao hide, raw SW_HIDE) and is repaired on every hidden tick.
+    #[test]
+    fn a_hidden_island_is_forced_off_screen_and_repaired() {
+        let src = include_str!("agent_island.rs");
+        let prod = src.split("#[cfg(test)]").next().unwrap();
+        let tick = prod.split("pub fn tick").nth(1).unwrap().split("\n/// Create (if needed)").next().unwrap();
+        assert!(tick.contains("force_hide(&w)"), "tick must hide through force_hide");
+        assert!(tick.contains("really_visible(&w)"), "tick must check the OS visibility while hidden");
+        assert!(!tick.contains("w.hide()"), "tao hide alone can be a no-op for a raw-Win32 window");
+        let fh = prod.split("fn force_hide").nth(1).unwrap().split("\n}\n").next().unwrap();
+        let order = [fh.find("set_click_through(win, true)"), fh.find("win.hide()"), fh.find("SW_HIDE;")];
+        assert!(order.iter().all(|o| o.is_some()), "force_hide must do all three steps");
+        assert!(order[0] < order[1], "click-through comes first");
     }
 
     /// The island is shown with raw Win32 calls, so tao's `set_ignore_cursor_events` would hide it on hover (found by the

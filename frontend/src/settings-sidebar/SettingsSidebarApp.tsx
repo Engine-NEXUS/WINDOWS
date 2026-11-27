@@ -168,6 +168,8 @@ interface Settings {
   orbColor?: string;
   // Orb fixed position ("top" | "bottom")
   orbPosition?: "top" | "bottom";
+  // The orb slides aside when the mouse comes near it
+  orbDodge?: boolean;
   // Orb background capsule style ("classic" | "pebble")
   orbCapsuleStyle?: "classic" | "pebble";
   // Orb wakeup animation mode (1..5) & genesis mode (0..3)
@@ -206,6 +208,7 @@ const DEFAULT_SETTINGS: Settings = {
   orbHorizontalPct: 0.5,
   orbVerticalPct: 0.0,
   orbPosition: "top",
+  orbDodge: true,
   orbCapsuleStyle: "pebble",
   orbWakeupMode: 1,
   orbInteriorGenesis: 2,
@@ -541,6 +544,23 @@ function DisplayTab({ settings, update }: {
 
   return (
     <>
+      <div className="settings-section">
+        <div className="settings-section-title">Orb and the mouse</div>
+        <SwitchCard
+          icon="↔"
+          title="Step aside for the mouse"
+          desc="When the pointer comes near the wake orb it slides left or right out of the way, and comes back after the pointer leaves."
+          checked={settings.orbDodge !== false}
+          onChange={(checked) => {
+            update("orbDodge", checked);
+            useAssistant.getState().setOrbDodge(checked);
+            import("@tauri-apps/api/core").then(({ invoke }) => {
+              invoke("settings_patch", { patch: { orbDodge: checked } }).catch(() => {});
+            }).catch(() => {});
+          }}
+        />
+      </div>
+
       <div className="settings-section">
         <div className="settings-section-title">Capsule Geometry</div>
         <div className="setting-desc" style={{ marginBottom: 12 }}>

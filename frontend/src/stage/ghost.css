@@ -561,9 +561,10 @@
   border: none !important;
   z-index: 10000;
   opacity: 0;
+  /* The card moves with the wake orb (steps aside with it, leaves with it): the same curve as the orb's own slide. */
   transition:
-    opacity 220ms ease,
-    transform 220ms ease;
+    opacity 320ms ease,
+    transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: opacity, transform;
 }
 

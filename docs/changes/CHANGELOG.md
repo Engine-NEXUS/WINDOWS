@@ -1,5 +1,9 @@
 # NEXUS — Changelog
 
+## 2026-11-26 — Orb steps aside for the mouse
+
+The wake orb slides left or right when the mouse comes near it and returns when the mouse is gone; setting `orbDodge` (default on, Command Hub > Display). Pure rules with 24 tests incl. continuous simulations; not committed; live feel with the final tuning not yet confirmed. [Record](201-orb-dodge-implementation.md), [plan](../features/201-orb-dodge-research-and-plan.md).
+
 ## 2026-11-06 — Native desktop-control reliability
 
 Contextual UIA matching, ephemeral sidebar/voice choices, exact window/control revalidation, semantic keyboard/native result probes and no blind retries. Isolated offline checks and safety mutations; a fixed qualification matrix and result reporter. No application build/runtime operation or readiness promotion. [Record](2026-11-06-desktop-control-reliability.md).

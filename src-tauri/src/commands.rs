@@ -1696,6 +1696,10 @@ pub struct NexusSettings {
     /// Default: "top".
     #[serde(default = "default_orb_position")]
     pub orb_position: String,
+    /// The wake orb slides sideways out of the way when the mouse comes near it, and back when the mouse leaves.
+    /// Default: on (the orb never sits on top of the browser tabs you are reaching for).
+    #[serde(default = "default_true")]
+    pub orb_dodge: bool,
     /// Orb background capsule style: "classic" or "pebble".
     /// Default: "classic".
     #[serde(default = "default_orb_capsule_style")]
@@ -2389,6 +2393,7 @@ impl Default for NexusSettings {
             orb_size: 200,
             orb_color: default_orb_color(),
             orb_position: default_orb_position(),
+            orb_dodge: true,
             orb_capsule_style: default_orb_capsule_style(),
             orb_wakeup_mode: default_orb_wakeup_mode(),
             orb_interior_genesis: default_orb_interior_genesis(),

@@ -320,3 +320,5 @@ Listed automatically from the folder on 2026-10-17; descriptions are the documen
 | [99-dual-engine-stt-nlu-alignment-and-accuracy-fix-spec.md](99-dual-engine-stt-nlu-alignment-and-accuracy-fix-spec.md) | Feature Spec 99: Dual-Engine STT ↔ BERT-Mini NLU Alignment & 50% Accuracy Fix |
 | [146-foreground-review-and-recreation.md](146-foreground-review-and-recreation.md) | Foreground app/website review followed by reference-bound recreation; release gates and current implementation state |
 | [150-hand-mode-production-refactor-implementation-plan.md](150-hand-mode-production-refactor-implementation-plan.md) | Hand Mode safety and latency refactor, with measurable Windows live release gates (plan only) |
+| [200-screen-translate-while-scrolling-plan.md](200-screen-translate-while-scrolling-plan.md) | "Nexus, translate this" that keeps working while you scroll (plan only; OCR probe built) |
+| [201-orb-dodge-research-and-plan.md](201-orb-dodge-research-and-plan.md) | Wake orb steps aside when the mouse comes near it: research, design, tuning history (built; implementation in changes/201) |
