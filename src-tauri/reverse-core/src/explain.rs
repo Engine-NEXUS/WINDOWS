@@ -553,7 +553,7 @@ fn deterministic_summary(a: &Analysis) -> String {
     if caps.is_empty() {
         format!("{kind}: no notable capability flagged by the built-in rules.")
     } else {
-        format!("{kind}: static evidence shows {}.", caps.join("; "))
+        format!("{kind}. Flagged by the built-in rules: {}.", caps.join("; "))
     }
 }
 

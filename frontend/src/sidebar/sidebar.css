@@ -928,6 +928,12 @@ html[data-copy-enabled="false"] .nexus-copy-code-btn {
   white-space: nowrap;
 }
 
+.nexus-table td code {
+  /* long hashes / paths wrap inside their cell instead of being clipped */
+  word-break: break-all;
+  white-space: normal;
+}
+
 .nexus-table td {
   padding: 8px 13px;
   border-bottom: 1px solid rgba(0, 0, 0, 0.8);

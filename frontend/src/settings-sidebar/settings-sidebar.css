@@ -147,7 +147,15 @@ html, body {
 .settings-header-row .settings-tabs {
   padding: 0;
   border-bottom: none;
+  /* five tabs + two dock buttons do not fit a 460px panel: tabs shrink and scroll, dock buttons stay put */
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
+.settings-header-row .settings-tabs::-webkit-scrollbar { display: none; }
+.settings-header-row .sidebar-dock-controls { flex-shrink: 0; }
+.settings-header-row { gap: 8px; }
 
 /* ─── Tab Bar ─── */
 .settings-tabs {
@@ -165,7 +173,8 @@ html, body {
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  padding: 6px 12px;
+  padding: 6px 10px;
+  flex-shrink: 0;
   border-radius: 8px;
   transition: all 0.15s;
   white-space: nowrap;
