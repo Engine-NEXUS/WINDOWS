@@ -1,6 +1,6 @@
 const {chromium}=require('playwright');const fs=require('fs');
 // secret-shaped test values are built at run time so no key-like literal lives in the repo
-const SUB={'{{KEY1}}':'sk_test_'+'4eC39HqLyjWDarjtT1zdp7dc','{{KEY2}}':'sk_test_'+'9Zy8Xw7Vv6Uu5Tt4Ss3Rr2Qq','{{KEY3}}':'sk_test_'+'Qw3Er4Ty5Ui6Op7As8Df9Gh0J','{{JWT}}':['eyJhbGciOiJIUzI1NiJ9','eyJzdWIiOiJ0ZXN0LXVzZXIiLCJyb2xlIjoiYWRtaW4ifQ','c2lnbmF0dXJlLXNpZ25hdHVyZS1zaWduYXR1cmU'].join('.')};
+const SUB={'{{KEY4}}':'sk_test_'+'Lm3No4Pq5Rs6Tu7Vw8Xy9Za0B','{{KEY1}}':'sk_test_'+'4eC39HqLyjWDarjtT1zdp7dc','{{KEY2}}':'sk_test_'+'9Zy8Xw7Vv6Uu5Tt4Ss3Rr2Qq','{{KEY3}}':'sk_test_'+'Qw3Er4Ty5Ui6Op7As8Df9Gh0J','{{JWT}}':['eyJhbGciOiJIUzI1NiJ9','eyJzdWIiOiJ0ZXN0LXVzZXIiLCJyb2xlIjoiYWRtaW4ifQ','c2lnbmF0dXJlLXNpZ25hdHVyZS1zaWduYXR1cmU'].join('.')};
 let raw=fs.readFileSync('config.json','utf8');for(const [k,v] of Object.entries(SUB)) raw=raw.split(k).join(v);
 const cfg=JSON.parse(raw);const which=process.argv.slice(2);
 (async()=>{const br=await chromium.launch();

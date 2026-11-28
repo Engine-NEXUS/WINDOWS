@@ -16,7 +16,7 @@ BIN = str(ROOT / "src-tauri" / "reverse-core" / "target" / "release" / "nexus-re
 SET = sys.argv[1] if len(sys.argv) > 1 else "fresh"
 D = Path(__file__).parent / "har" / SET
 cfg = json.load(open(D / "config.json"))
-SEC = ["sk_test_" + "4eC39HqLyjWDarjtT1zdp7dc", "sk_test_" + "9Zy8Xw7Vv6Uu5Tt4Ss3Rr2Qq", "sk_test_" + "Qw3Er4Ty5Ui6Op7As8Df9Gh0J",
+SEC = ["sk_test_" + "4eC39HqLyjWDarjtT1zdp7dc", "sk_test_" + "9Zy8Xw7Vv6Uu5Tt4Ss3Rr2Qq", "sk_test_" + "Qw3Er4Ty5Ui6Op7As8Df9Gh0J", "sk_test_" + "Lm3No4Pq5Rs6Tu7Vw8Xy9Za0B",
        "S3cretPw!zz", "SESSIONSECRETABCDEF123456", "dTE6cHcx", "emilyspass", "cityslicka", "pistol", "83r5^_",
        ".".join(["eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiJ0ZXN0LXVzZXIiLCJyb2xlIjoiYWRtaW4ifQ", "c2lnbmF0dXJlLXNpZ25hdHVyZS1zaWduYXR1cmU"])]
 
@@ -80,6 +80,22 @@ def tmpl(site, u):
         return re.sub(r"^/api/v1/(artworks|artists)/\d+$", r"/api/v1/\1/{}", p)
     if site == "hnalgolia":
         return re.sub(r"^/api/v1/(items|users)/[^/]+$", r"/api/v1/\1/{}", p)
+    # ---- fresh2 set (truth written before the captures were scored) ----
+    if site == "restfulapi":
+        return re.sub(r"^/objects/[^/]+$", "/objects/{}", p)
+    if site == "iceandfire":
+        return re.sub(r"^/api/(characters|houses|books)/\d+$", r"/api/\1/{}", p)
+    if site == "nobel":
+        p = re.sub(r"^/2\.1/laureate/\d+$", "/2.1/laureate/{}", p)
+        return re.sub(r"^/2\.1/nobelPrize/[a-z]+/\d{4}$", "/2.1/nobelPrize/{}/{}", p)
+    if site == "metmuseum":
+        return re.sub(r"^/public/collection/v1/objects/\d+$", "/public/collection/v1/objects/{}", p)
+    if site == "gbif":
+        return re.sub(r"^/v1/species/\d+", "/v1/species/{}", p)
+    if site == "openalex":
+        return re.sub(r"^/(works|authors|institutions)/[A-Z]\d+$", r"/\1/{}", p)
+    if site == "policeuk":
+        return re.sub(r"^/api/forces/[^/]+", "/api/forces/{}", p) if p != "/api/forces" else p
     return p
 
 

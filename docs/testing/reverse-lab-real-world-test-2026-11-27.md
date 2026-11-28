@@ -58,3 +58,23 @@ Regression check after every change: the mock-API benchmark stayed at F1 0.9966 
 Strong: PE/.NET parsing fidelity, speed (even 170 MB binaries in about a second), packed-file detection, asar parsing, secret handling.
 Medium: HAR -> OpenAPI generalises to about 0.89 F1 / 96 % template accuracy on unseen public APIs; page-own XHRs and sparse or error-only captures are the weak spots.
 Weak / open: severity is context-blind (legit tools show "high"); no real shipped Electron product, no real malware, no real LLM and no Windows live flow were tested.
+
+---
+
+# Round 2 (2026-11-28): closing the gaps listed above
+
+| Gap | What was done | Result |
+|---|---|---|
+| **Shipped Electron products** | Unpacked two real installers/portables (7-Zip for the NSIS installer): **Hyper 3.4.1** (`app.asar` 18.9 MB) and **FreeTube 0.21.3** (3.9 MB), also read through the `.exe` that sits next to `resources/app.asar` | File counts **2,626 = 2,626** and **132 = 132** versus the official `@electron/asar`; package name/version identical; native modules listed; 53 ms and 35 ms. Hyper.exe / FreeTube.exe (Chromium) are flagged "inject into another process" like Electron itself - expected for Chromium. |
+| **More legitimate-but-powerful tools** | Whole **Sysinternals Suite: 149 executables** | **149/149** match pefile (imports + sections); 0 flagged packed; mean 74 ms (max 1.2 s); **8/149 (5.4 %) carry a "high" finding** (IFEO x6, injection x2) - every one a legitimate tool. |
+| **Hacker News** (earlier uncapturable) | Re-captured with same-origin page fetches | The 5 real API routes were all found with 0 false ones (`/v0/item/{id}.json`, `/v0/user/{user}.json`, three story lists). Scored strictly it shows F1 0.91 only because `topstories.json` was the landing document itself (correctly skipped as a page navigation). |
+| **Wikipedia** | Re-tried slowly (1.5 s apart, with a user agent) | Still rate-limited (10 of 15 answers HTTP 429), so it stays **not measured**. |
+| **Severity ignores the publisher** | The report now says that the weight is capability, not intent, prints whether the file carries an embedded signature and names a publisher (stating the signature is **not verified here** and a publisher name can be forged), and notes when a program is large. The spoken line no longer says "high-risk"; it says "heavy capabilities - that is what it can do, not what it does". | Wording/context only. The rule weights themselves are unchanged, so legitimate tools still show "high". Using an unverified signature to *lower* the weight would be a loophole, so I did not. |
+| **Only my own tuning** | A **fourth, never-seen set** of 8 more public APIs (restful-api.dev, Ice and Fire, Nobel Prize, World Bank, Met Museum, GBIF, OpenAlex, data.police.uk). Truth and normalisers written before scoring; code frozen. | **7 sites measurable** (World Bank blocks cross-origin fetches from the browser, 0 answers, excluded): endpoint **F1 0.94** (P 0.91, R 0.97), per-request template accuracy **75/78 = 96 %**, 0 secret leaks. 6 of 7 sites perfect. The miss: Nobel `/nobelPrize/{category}/{year}` stayed as three literal categories (each category had one year, nothing to compare). |
+
+Independent figures so far, all with the code frozen when scored: fresh set 1 = **F1 0.889 / 96.4 %**, fresh set 2 = **F1 0.94 / 96 %**.
+
+## Still not done, and why
+- **A real language model.** The Groq key was supplied to your environment settings but it is **not visible to this session** (no environment variable, no stored network secret on the "Default" environment; a call with a placeholder key just returns `Invalid API Key`). Environment changes only apply to sessions started afterwards, so the quickest route is to start a new session; the real-LLM measurement is already scripted (`05-local-claude-prompt.md` step 3) and I will run it as soon as a key reaches the session.
+- **Windows live.** No computer of yours is attached to this session (`list_computer_folders` returns nothing), so the voice flow, foreground-app resolution, Downloads lookup and the sidebar can only be tested on your laptop with `05-local-claude-prompt.md`.
+- **Real malware.** I did not fetch live malware from the internet: it is risky to handle here and unnecessary for the claim being tested. For a safe check, run `nexus reverse analyse` on samples inside a VM; I can extend the harness for a labelled sample folder you provide.

@@ -52,11 +52,31 @@ pub fn spoken_summary(a: &Analysis, e: &Explanation) -> String {
         s.push_str("This file looks packed, so I only see the unpacking stub. ");
     }
     if high > 0 {
-        s.push_str(&format!("{high} high-risk capabilit{} found, details are on screen. ", if high == 1 { "y" } else { "ies" }));
+        s.push_str(&format!("{high} heavy capabilit{} found - that is what it can do, not what it does. Details are on screen. ", if high == 1 { "y" } else { "ies" }));
     } else {
         s.push_str(&format!("{} Details are on screen. ", e.summary.trim_end_matches('.').to_string() + "."));
     }
     s.push_str("This is static analysis, not a verdict.");
+    s
+}
+
+/// What a capability weight means for THIS file: weights say what the program CAN do, not what it does.
+fn capability_context(a: &Analysis) -> String {
+    let high = a.capabilities.iter().filter(|h| h.severity == Severity::High).count();
+    let mut s = String::from("_Weight describes what the program is able to do, not what it does or why. Many legitimate programs have heavy capabilities (debuggers, installers, browsers, admin tools)._\n\n");
+    if let Some(p) = &a.pe {
+        let publisher = p.version.company_name.as_deref().filter(|c| !c.trim().is_empty());
+        if high > 0 && (p.has_signature || publisher.is_some()) {
+            s.push_str(&format!(
+                "> [!NOTE]\n> This file {}{}. That is typical of established software, but the signature was **not verified** here and a publisher name can be forged - verify it in the file's Properties > Digital Signatures before relying on it.\n\n",
+                if p.has_signature { "carries an embedded signature" } else { "has no embedded signature" },
+                publisher.map(|c| format!(" and names its publisher as \"{}\"", esc(c))).unwrap_or_default()
+            ));
+        }
+        if high > 0 && p.imports.len() > 300 {
+            s.push_str("_It is also a large program with many imports; broad capabilities are expected in programs of this size._\n\n");
+        }
+    }
     s
 }
 
@@ -116,12 +136,13 @@ pub fn program_report(a: &Analysis, how: &str, e: &Explanation) -> String {
     // capabilities
     let caps: Vec<_> = a.capabilities.iter().filter(|h| h.severity >= Severity::Low).collect();
     if !caps.is_empty() {
-        s.push_str("## Capabilities found (rule-based)\n\n| Capability | Severity | ATT&CK | Evidence |\n|---|---|---|---|\n");
+        s.push_str("## Capabilities found (rule-based)\n\n| Capability | Weight | ATT&CK | Evidence |\n|---|---|---|---|\n");
         for h in caps.iter().take(40) {
             let id = a.evidence.items().iter().find(|e| e.kind == EvKind::Rule && e.value == h.name).map(|e| e.id.as_str()).unwrap_or("");
             s.push_str(&format!("| {} | {} | {} | {} |\n", esc(&h.name), sev(h.severity), esc(&h.attack.join(", ")), id));
         }
         s.push('\n');
+        s.push_str(&capability_context(a));
     }
 
     // explanation
