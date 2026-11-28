@@ -10,6 +10,7 @@ interface IslandSettings {
   agentAutoHook: boolean;
   agentIslandHideWatched: boolean;
   agentIslandScale: number;
+  agentNotices: "quiet" | "all";
 }
 
 const DEFAULTS: IslandSettings = {
@@ -20,6 +21,7 @@ const DEFAULTS: IslandSettings = {
   agentAutoHook: true,
   agentIslandHideWatched: true,
   agentIslandScale: SCALE_DEFAULT,
+  agentNotices: "quiet",
 };
 
 /** Command Hub card for the Agent Island: logos of running coding agents at the top of the screen, hover for
@@ -40,6 +42,7 @@ export function AgentIslandSection() {
           agentAutoHook: r.agentAutoHook ?? DEFAULTS.agentAutoHook,
           agentIslandHideWatched: r.agentIslandHideWatched ?? DEFAULTS.agentIslandHideWatched,
           agentIslandScale: clampScale(r.agentIslandScale ?? DEFAULTS.agentIslandScale),
+          agentNotices: r.agentNotices === "all" ? "all" : "quiet",
         }),
       )
       .catch(() => {});
@@ -66,6 +69,16 @@ export function AgentIslandSection() {
           <div className="setting-desc">NEXUS looks for Claude Code, Codex, Antigravity, OpenCode, Gemini CLI and others on this laptop and connects them so it knows when they run and stop. A backup of each one's settings is made first.</div>
         </div>
         <input type="checkbox" checked={s.agentAutoHook} onChange={(e) => save("agentAutoHook", e.target.checked)} />
+      </label>
+      <label className="setting-row">
+        <div>
+          <div className="setting-label">When an agent finishes</div>
+          <div className="setting-desc">Quiet: NEXUS only says "Claude Code has finished, sir", and only when you are not looking at that agent (or when you asked it to tell you). No pop-up card on the right. The island and its Allow / Deny card stay. "Everything" also shows a card on the right.</div>
+        </div>
+        <select value={s.agentNotices} onChange={(e) => save("agentNotices", e.target.value === "all" ? "all" : "quiet")}>
+          <option value="quiet">Say it only</option>
+          <option value="all">Say it and show a card</option>
+        </select>
       </label>
       <label className="setting-row">
         <div>

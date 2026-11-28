@@ -26,6 +26,11 @@ path = "dev_tools/shortcut_live.rs"
 name = "wake_replay"
 path = "dev_tools/wake_replay.rs"
 
+# Offline Hand Mode replay: a hand_trace.jsonl through the real pointer engine -> clicks, jitter, false-click rate (hand_eval.rs).
+[[example]]
+name = "hand_replay"
+path = "dev_tools/hand_replay.rs"
+
 # Owner-run: saves one public site as a stack-scanner accuracy fixture (site_eval.rs).
 [[example]]
 name = "site_capture"
@@ -35,6 +40,16 @@ path = "dev_tools/site_capture.rs"
 [[example]]
 name = "speaker_probe"
 path = "dev_tools/speaker_probe.rs"
+
+# Can NEXUS hear what the computer plays? WASAPI loopback of the default output, read-only (live-translate plan T0).
+[[example]]
+name = "loopback_probe"
+path = "dev_tools/loopback_probe.rs"
+
+# Can this laptop OCR Japanese/Chinese/Korean, and how fast? Windows.Media.Ocr over a screenshot, read-only (screen-translate plan T0).
+[[example]]
+name = "ocr_probe"
+path = "dev_tools/ocr_probe.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

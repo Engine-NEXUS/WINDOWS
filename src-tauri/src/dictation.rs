@@ -166,6 +166,18 @@ pub fn is_stop_phrase(raw: &str) -> bool {
             | "stop"
             | "stand down"
             | "cancel"
+            | "done"
+            | "i'm done"
+            | "i am done"
+            | "we're done"
+            | "all done"
+            | "that's it"
+            | "that is it"
+            | "that's all"
+            | "that is all"
+            | "finished"
+            | "i'm finished"
+            | "i am finished"
     )
 }
 
@@ -455,5 +467,15 @@ mod tests {
         );
         assert!(parse_dictionary("not json").is_empty());
         assert!(load_dictionary(std::path::Path::new("Z:/definitely/not/here")).is_empty());
+    }
+
+    #[test]
+    fn done_ends_dictation_but_a_sentence_with_done_in_it_is_typed() {
+        for p in ["done", "Done.", "I'm done", "that's it", "That's all.", "Nexus, all done please", "finished"] {
+            assert!(is_stop_phrase(p), "{p}");
+        }
+        for p in ["I am not done yet", "the work is done by friday", "done with the report and ready", "that is it for the meeting notes"] {
+            assert!(!is_stop_phrase(p), "{p}");
+        }
     }
 }

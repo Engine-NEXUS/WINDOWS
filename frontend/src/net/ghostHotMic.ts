@@ -27,6 +27,30 @@ export function shouldGhostRelisten(ghostActive: boolean): boolean {
   return ghostActive;
 }
 
+/**
+ * Typing sessions ("type for me" dictation, the Ghostwriter room) keep the mic open between turns too, so what you say
+ * next is typed without waking NEXUS again. Pure (unit-tested): a ghost session or a typing session reopens the mic.
+ */
+export function shouldRelisten(ghostActive: boolean, typingMode: boolean): boolean {
+  return ghostActive || typingMode;
+}
+
+/** How long a typing turn waits for NEXUS's own spoken line to end before the mic reopens (it must not type our voice). */
+export const TYPING_TTS_WAIT_MS = 8000;
+/** A spoken line may not have started playing when the turn returns; give it a moment before checking. */
+export const TYPING_TTS_SETTLE_MS = 700;
+
+/** Is a typing session open in Rust right now (dictation into the window in front, or the Ghostwriter room)? */
+export async function isTypingMode(): Promise<boolean> {
+  if (!isTauri()) return false;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return Boolean(await invoke<boolean>("typing_mode_active"));
+  } catch {
+    return false;
+  }
+}
+
 /** Record one silent hot-mic turn; returns the running count. */
 export function recordSilentMiss(): number {
   silentMisses += 1;
@@ -114,7 +138,9 @@ async function waitForAudioIdle(timeoutMs = 1000): Promise<void> {
  * everywhere outside ghost mode.
  */
 export async function maybeGhostRelisten(): Promise<boolean> {
-  if (!shouldGhostRelisten(useAssistant.getState().ghostActive)) return false;
+  const ghost = useAssistant.getState().ghostActive;
+  const typing = !ghost && (await isTypingMode());
+  if (!shouldRelisten(ghost, typing)) return false;
   if (!isTauri()) return false;
   try {
     const { invoke } = await import("@tauri-apps/api/core");
@@ -124,11 +150,13 @@ export async function maybeGhostRelisten(): Promise<boolean> {
     return false;
   }
   try {
-    await waitForAudioIdle();
+    if (typing) await new Promise((r) => setTimeout(r, TYPING_TTS_SETTLE_MS));
+    await waitForAudioIdle(typing ? TYPING_TTS_WAIT_MS : 1000);
   } catch {
     // Echo guard is best-effort; a failed poll must not wedge the loop.
   }
-  if (!useAssistant.getState().ghostActive) return false;
+  // Re-check after the wait: a ghost session may have ended, or "done" may have closed the typing session.
+  if (!useAssistant.getState().ghostActive && !(typing && (await isTypingMode()))) return false;
   try {
     const { triggerFollowupListen } = await import("../stage/orbRuntime");
     triggerFollowupListen(true); // hot-mic origin: Phase 8 gate applies to the next turn

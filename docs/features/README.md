@@ -322,3 +322,5 @@ Listed automatically from the folder on 2026-10-17; descriptions are the documen
 | [150-hand-mode-production-refactor-implementation-plan.md](150-hand-mode-production-refactor-implementation-plan.md) | Hand Mode safety and latency refactor, with measurable Windows live release gates (plan only) |
 | [200-screen-translate-while-scrolling-plan.md](200-screen-translate-while-scrolling-plan.md) | "Nexus, translate this" that keeps working while you scroll (plan only; OCR probe built) |
 | [201-orb-dodge-research-and-plan.md](201-orb-dodge-research-and-plan.md) | Wake orb steps aside when the mouse comes near it: research, design, tuning history (built; implementation in changes/201) |
+| [203-agent-finish-informing-and-sleep-awake-plan.md](203-agent-finish-informing-and-sleep-awake-plan.md) | Plan: tell the owner when an agent finishes (quiet notices, one spoken line), keep-awake command, and what sleep/screen-off allows on this laptop |
+| [204-hand-mode-production-plan.md](204-hand-mode-production-plan.md) | Plan: Hand Mode to production level and above 4 stars (what is missing, H0-H4, the owner protocol); H0 and H1 built, see change 206 |

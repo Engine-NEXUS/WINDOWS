@@ -26,3 +26,10 @@ Cause: the return waited for the cursor to be clear of the home spot and of the 
 Fix (`orbDodge.ts`): only a moving cursor (>= 3 px per 70 ms tick) pushes the orb; once the pushing stops it returns after `RETURN_DELAY_MS` = 120 ms wherever the cursor rests. A resting cursor never makes it dodge again, so it does not bounce. `DodgeState` gained `last` (previous cursor position).
 Tests: 4,000-path fuzz (any rest spot ends home within 0.3 s, at most one side change afterwards), the reported cases from both sides, old "resting keeps it out" tests rewritten. Frontend 1,339 pass, tsc clean. Owner confirmed it works on the running build.
 Side effect: waking the orb under a resting cursor makes it step aside once, then come home.
+
+## 5. Receipt card: no sliding in, moves to the top spot when the orb closes (same day)
+Owner: the "Opened Notepad" card appeared sliding in from a side, and when the orb closed it left with the orb instead of moving up to the top spot where the orb was (like the agent bar).
+Causes (both from section 3): the new `transform` transition made a fresh card glide in from the top-left corner; and `placeReceipt` parked a card above the screen when the orb closed.
+Fix: `ActionReceipt.tsx` places a new card without animating `transform` (it only fades in, `placeWithoutSliding`); `orbFollow.ts` sends the card to `TOP_REST` (6 px, the agent bar's rest line) when the orb closes, and it stays until its own 6 s timer ends instead of being hidden. Tests updated. Not seen live yet.
+Known limit: with agents running the island also rests at that top spot, so a card parked there can overlap the island pill.
+Click-through check (live, owner woke the orb and ran "open notepad"): a probe of 310 points over the orb and card area, 68 samples, **0 points owned by NEXUS windows** while the orb and card were on screen.

@@ -712,7 +712,7 @@ mod tests {
         assert!(tick.contains("really_visible(&w)"), "tick must check the OS visibility while hidden");
         assert!(!tick.contains("w.hide()"), "tao hide alone can be a no-op for a raw-Win32 window");
         let fh = prod.split("fn force_hide").nth(1).unwrap().split("\n}\n").next().unwrap();
-        let order = [fh.find("set_click_through(win, true)"), fh.find("win.hide()"), fh.find("SW_HIDE;")];
+        let order = [fh.find("set_click_through(win, true)"), fh.find("win.hide()"), fh.find("SW_HIDE)")];
         assert!(order.iter().all(|o| o.is_some()), "force_hide must do all three steps");
         assert!(order[0] < order[1], "click-through comes first");
     }

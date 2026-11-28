@@ -59,6 +59,21 @@ export function ActionReceiptCard({ receipt }: ActionReceiptCardProps) {
  * hides on `orb:cancel`.
  * Non-interactive: pointer-events none, no hitbox registration.
  */
+/**
+ * A new card appears where it belongs and only fades in. The stylesheet animates `transform` so the card can follow the orb,
+ * but on the first placement that would glide the card in from the top-left corner, so that placement is not animated.
+ */
+function placeWithoutSliding(el: HTMLDivElement, transform: string) {
+  if (el.dataset.placed) {
+    el.style.transform = transform;
+    return;
+  }
+  el.dataset.placed = "1";
+  el.style.transition = "opacity 320ms ease";
+  el.style.transform = transform;
+  requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transition = ""; }));
+}
+
 export function ActionReceipt() {
   const [rect, setRect] = useState<OrbRect | null>(null);
   const [receipt, setReceipt] = useState<ActionReceiptType | null>(null);
@@ -149,11 +164,11 @@ export function ActionReceipt() {
       });
       const place = placeReceipt(getOrbFollow(), attachedRef.current, slot.y, el.offsetHeight || slot.h);
       const centerX = slot.x + slot.w / 2 + place.dx;
-      el.style.transform = `translate(${centerX}px, ${place.y}px) translateX(-50%)`;
+      placeWithoutSliding(el, `translate(${centerX}px, ${place.y}px) translateX(-50%)`);
     } else if (rect) {
       const centerX = typeof window !== "undefined" ? window.innerWidth / 2 : rect.x / dpr + rect.w / dpr / 2;
       const bottomY = (rect.y + rect.h) / dpr;
-      el.style.transform = `translate(${centerX}px, ${bottomY + 20}px) translateX(-50%)`;
+      placeWithoutSliding(el, `translate(${centerX}px, ${bottomY + 20}px) translateX(-50%)`);
     }
   };
 
@@ -172,14 +187,6 @@ export function ActionReceipt() {
   useEffect(() => {
     applyPosition(containerRef.current);
   }, [rect, renderedReceipt, visible, orb]);
-
-  // The orb closed: the card goes up with it (applyPosition parks it above the screen) and fades out.
-  useEffect(() => {
-    if (attachedRef.current && !orb.shown && visible) {
-      clearTimer();
-      setVisible(false);
-    }
-  }, [orb.shown, visible]);
 
   useEffect(() => {
     const handleResize = () => applyPosition(containerRef.current);

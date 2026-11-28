@@ -1,5 +1,17 @@
 # NEXUS — Changelog
 
+## 2026-11-28 — Hand Mode: offline replay and metrics, and safety fixes
+
+New `hand_replay` tool replays a recorded landmark trace through the real pointer engine (clicks, jitter, false-click rate with an upper bound). The camera dying, quitting during a drag, sleep, a click into a password field and a crashed drag are now handled; camera errors say what is wrong. Plan `docs/features/204-hand-mode-production-plan.md`, record `docs/changes/206-hand-mode-h0-replay-and-h1-safety.md`. Not run live; scorecard unchanged.
+
+## 2026-11-27 — "Type for me" keeps listening; "done" closes typing and Ghostwriter
+
+"Type for me" now types what you say into the window in front of you and keeps the mic open between sentences; "done", "that's it" or a quiet spell ends it. Ghostwriter closes on "done" or 45 s of silence and keeps the draft as it is. See `docs/changes/205-type-for-me-typing-session-and-ghostwriter-done.md`.
+
+## 2026-11-27 — Quiet agent notices; keep the laptop awake until an agent finishes
+
+Agent finished / needs-input cards on the right are off by default (`agentNotices`: `quiet` or `all`); NEXUS still says the line. New voice command "keep the laptop awake until Claude finishes (and tell me)" watches your running agent through its hook and says the finish line itself; the old "watch claude" path that started a new Claude CLI is gone. See `docs/changes/204-agent-notices-quiet-and-keep-awake-until-finished.md`.
+
 ## 2026-11-26 — Orb steps aside for the mouse
 
 The wake orb slides left or right when the mouse comes near it and returns when the mouse is gone; setting `orbDodge` (default on, Command Hub > Display). Pure rules with 24 tests incl. continuous simulations; not committed; live feel with the final tuning not yet confirmed. [Record](201-orb-dodge-implementation.md), [plan](../features/201-orb-dodge-research-and-plan.md).

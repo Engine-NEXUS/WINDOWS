@@ -4769,8 +4769,18 @@ impl ParseResult {
 }
 
 fn parse_dictation_command(text: &str) -> Option<ParseResult> {
+    // STT adds punctuation ("Type for me."): compare the words.
     let t = text.trim().to_lowercase();
+    let t = t.trim_end_matches(['.', ',', '!', '?']).trim().to_string();
+    let t = t.as_str();
     if t == "start typing"
+        || t == "type for me"
+        || t == "type for me please"
+        || t == "start typing for me"
+        || t == "type everything i say"
+        || t == "type everything i speak"
+        || t == "type whatever i speak"
+        || t == "type what i speak"
         || t == "type whatever i say"
         || t == "type whatever i am saying"
         || t == "type what i say"
@@ -5785,7 +5795,8 @@ fn parse_search_product(text: &str) -> Option<ParseResult> {
 ///
 /// Triggers: "ghostwriter", "ghost writer", "take a letter",
 /// "take dictation", "write this down", "start writing", "note this down",
-/// "scribe", "type for me" — optionally "for <contact> [on whatsapp]".
+/// "scribe" — optionally "for <contact> [on whatsapp]". ("type for me" is NOT here: it types what you say into the
+/// window in front of you, see `parse_dictation_command`.)
 /// Contact is optional; the room asks when missing.
 fn parse_ghostwriter_entry(text: &str) -> Option<ParseResult> {
     // Ordered longest-first: "ghostwriter mode" must match before the
@@ -5810,7 +5821,6 @@ fn parse_ghostwriter_entry(text: &str) -> Option<ParseResult> {
         "ghostwriter on",
         "ghostwriter",
         "ghost writer",
-        "type for me",
         "scribe mode",
         "scribe",
     ];
@@ -7024,6 +7034,21 @@ pub(crate) fn parse_coding_command(text: &str) -> Option<ParseResult> {
         r"^(?:can\s+(?:you|u)\s+|could\s+you\s+|please\s+)?(?:nexus\s+)?(?:watch|watch\s+over)\s+(claude|antigravity|agy|codex|cursor|trae|windsurf|vscode|aider|opencode|hermes)(?:\s+and\s+(?:tell|update|alert|notify)\s+me\s+when\s+(?:it(?:'s|\s+is)?\s+done|finished|stopped))?$",
     ) {
         let agent = caps.get(1).map(|m| m.as_str().trim().to_string());
+        return Some(ParseResult {
+            intent: ParsedIntent::WatchAgentTask { agent, query: None },
+            confidence: 1.0,
+            source: "deterministic".to_string(),
+        });
+    }
+
+    // 0a'. "keep the laptop awake until claude finishes (and tell me)" / "stay awake while codex works": the owner's running agent
+    // is watched through its hook; the laptop is kept awake and NEXUS says the finish line itself.
+    if let Some(caps) = regex_captures(
+        &t,
+        r"^(?:can\s+(?:you|u)\s+|could\s+you\s+|please\s+)?(?:nexus\s+)?(?:keep\s+(?:the\s+|my\s+)?(?:laptop|pc|computer|system|machine|screen)\s+(?:awake|on)|keep\s+it\s+(?:awake|on)|stay\s+awake)\s+(?:until|till|while)\s+(?:the\s+)?([a-z0-9_-]+)\s+(?:has\s+|is\s+|are\s+)?(?:finish(?:es|ed)?|done|stops?|stopped|complete[sd]?|works?|working|running)(?:\s+and\s+(?:then\s+)?(?:tell|inform|let|update|notify|alert)\s+me(?:\s+know)?(?:\s+when\s+(?:it(?:'s|\s+is)?\s+)?(?:done|finished))?)?$",
+    ) {
+        let word = caps.get(1).map(|m| m.as_str().trim().to_string()).unwrap_or_default();
+        let agent = if matches!(word.as_str(), "it" | "this" | "that") { None } else { Some(word) };
         return Some(ParseResult {
             intent: ParsedIntent::WatchAgentTask { agent, query: None },
             confidence: 1.0,
@@ -13205,5 +13230,42 @@ mod power_and_session_tests {
                 other => panic!("{phrase} expected OpenGitHubDashboard starred, got {other:?}"),
             }
         }
+    }
+
+    #[test]
+    fn keep_awake_until_an_agent_finishes_watches_that_agent() {
+        let agent_of = |text: &str| match parse_deterministic(text) {
+            Some(ParseResult { intent: ParsedIntent::WatchAgentTask { agent, .. }, .. }) => Some(agent),
+            _ => None,
+        };
+        for (said, want) in [
+            ("Keep the laptop awake until Claude finishes.", Some("claude")),
+            ("Nexus, keep my laptop awake until codex is done and tell me.", Some("codex")),
+            ("keep the pc awake till claude stops", Some("claude")),
+            ("stay awake while claude works", Some("claude")),
+            ("keep the laptop awake until it finishes", None),
+            ("keep it awake until this is done", None),
+        ] {
+            assert_eq!(agent_of(said), Some(want.map(str::to_string)), "{said}");
+        }
+        // no agent and no end condition: not a watch (it is a question for the assistant)
+        for said in ["keep the laptop awake", "keep the laptop awake for an hour", "how do I keep the laptop awake until it finishes downloading", "keep the lights on until I leave"] {
+            assert_eq!(agent_of(said), None, "{said} must not start a watch");
+        }
+    }
+
+    #[test]
+    fn type_for_me_types_what_you_say_and_ghostwriter_keeps_its_own_words() {
+        for said in ["Type for me.", "type for me", "Nexus, type for me please.", "start typing for me", "type whatever I speak"] {
+            let r = parse_deterministic(said).unwrap_or_else(|| panic!("not claimed: {said}"));
+            assert!(matches!(r.intent, ParsedIntent::StartDictation), "{said} -> {:?}", r.intent);
+        }
+        for said in ["ghostwriter", "open ghostwriter", "take a letter", "ghostwriter for mom"] {
+            let r = parse_deterministic(said).unwrap_or_else(|| panic!("not claimed: {said}"));
+            assert!(matches!(r.intent, ParsedIntent::EnterGhostwriter { .. }), "{said} -> {:?}", r.intent);
+        }
+        // a sentence that merely mentions it is not a command
+        assert!(!matches!(parse_deterministic("can you type for me later today")
+            .map(|r| r.intent), Some(ParsedIntent::StartDictation)));
     }
 }

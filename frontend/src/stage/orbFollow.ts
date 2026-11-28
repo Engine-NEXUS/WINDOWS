@@ -36,24 +36,26 @@ export function subscribeOrbFollow(fn: () => void): () => void {
 }
 
 export const RECEIPT_GAP = 8;
+/** Where the orb sat and where the agent bar rests: the card goes here when the orb closes (px from the top edge). */
+export const TOP_REST = 6;
 
 export interface ReceiptPlacement {
   /** Top edge of the card, CSS px (negative = parked above the screen). */
   y: number;
   /** Sideways shift, CSS px (follows the orb's step). */
   dx: number;
-  /** The card leaves because the orb it hung under has gone. */
+  /** The orb it hung under has gone and the card has moved up to the orb's old spot (it stays until its own timer ends). */
   leave: boolean;
 }
 
 /**
  * Where the receipt goes. `attached` = the orb was on screen when the receipt arrived: then the card hangs under the orb
  * (never higher than its normal slot, never touching the capsule), steps sideways with it, and when the orb closes the
- * card goes up and away with it instead of staying behind. A receipt that arrived with no orb on screen keeps its slot.
+ * card glides up to the top spot where the orb was (like the agent bar) and stays there until its own timer ends. A receipt that arrived with no orb on screen keeps its slot.
  */
-export function placeReceipt(o: OrbFollow, attached: boolean, slotY: number, cardH: number): ReceiptPlacement {
+export function placeReceipt(o: OrbFollow, attached: boolean, slotY: number, _cardH: number): ReceiptPlacement {
   if (!attached) return { y: slotY, dx: 0, leave: false };
-  if (!o.shown) return { y: -(cardH + 40), dx: 0, leave: true };
+  if (!o.shown) return { y: TOP_REST, dx: 0, leave: true };
   if (!o.top) return { y: slotY, dx: 0, leave: false };
   return { y: Math.max(slotY, o.reach + RECEIPT_GAP), dx: o.dodge, leave: false };
 }

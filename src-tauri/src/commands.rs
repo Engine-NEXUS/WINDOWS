@@ -2026,6 +2026,10 @@ pub struct NexusSettings {
     /// a split screen (agent_watching.rs). A permission request is never left out.
     #[serde(default = "default_true")]
     pub agent_island_hide_watched: bool,
+    /// What an agent finishing (or asking for input) shows: "quiet" (default: NEXUS says it, no card on the right) or
+    /// "all" (also the card). The island and its Allow / Deny card are not affected.
+    #[serde(default = "default_agent_notices")]
+    pub agent_notices: String,
     /// Size of the island, 0.75 to 1.5 (1.0 is the default). Clamped wherever it is read.
     #[serde(default = "default_agent_island_scale")]
     pub agent_island_scale: f64,
@@ -2144,6 +2148,10 @@ fn default_follow_up_window_secs() -> u32 {
 
 fn default_watch_power() -> String {
     "off".to_string()
+}
+
+fn default_agent_notices() -> String {
+    "quiet".to_string()
 }
 
 fn default_agent_monitor_display() -> String {
@@ -2477,6 +2485,7 @@ impl Default for NexusSettings {
             agent_monitor_welcome_after_min: default_agent_monitor_welcome_after_min(),
             agent_auto_hook: default_memcore(),
             agent_island_hide_watched: true,
+            agent_notices: default_agent_notices(),
             agent_island_scale: default_agent_island_scale(),
             wake_sound: true,
             wake_sound_style: default_wake_sound_style(),
@@ -4551,7 +4560,7 @@ mod nexus_settings_tests {
     #[test]
     fn agent_monitor_settings_default_and_round_trip() {
         let mut raw = serde_json::to_value(NexusSettings::default()).unwrap();
-        for k in ["agentMonitor", "agentMonitorHover", "agentMonitorDisplay", "agentMonitorWelcomeAfterMin", "agentAutoHook", "agentIslandHideWatched", "agentIslandScale"] {
+        for k in ["agentMonitor", "agentMonitorHover", "agentMonitorDisplay", "agentMonitorWelcomeAfterMin", "agentAutoHook", "agentIslandHideWatched", "agentIslandScale", "agentNotices"] {
             raw.as_object_mut().unwrap().remove(k);
         }
         let parsed: NexusSettings = serde_json::from_value(raw).expect("deserialization should succeed");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getOrbFollow, placeReceipt, setOrbFollow, subscribeOrbFollow, type OrbFollow } from "./orbFollow";
+import { TOP_REST, getOrbFollow, placeReceipt, setOrbFollow, subscribeOrbFollow, type OrbFollow } from "./orbFollow";
 
 const orb = (p: Partial<OrbFollow> = {}): OrbFollow => ({ shown: true, top: true, reach: 109, dodge: 0, ...p });
 
@@ -16,10 +16,10 @@ describe("receipt follows the orb", () => {
     expect(placeReceipt(orb({ dodge: -120 }), true, 118, 90).dx).toBe(-120);
   });
 
-  it("goes up and away when the orb closes", () => {
-    const p = placeReceipt(orb({ shown: false, reach: 0 }), true, 118, 90);
-    expect(p.leave).toBe(true);
-    expect(p.y).toBeLessThan(-90);
+  it("glides up to the top spot where the orb was when the orb closes, and stays on screen", () => {
+    const p = placeReceipt(orb({ shown: false, reach: 0, dodge: -80 }), true, 118, 90);
+    expect(p).toEqual({ y: TOP_REST, dx: 0, leave: true });
+    expect(p.y).toBeGreaterThanOrEqual(0);
   });
 
   it("a receipt that came with no orb on screen is not tied to it", () => {

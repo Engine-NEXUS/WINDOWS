@@ -761,7 +761,7 @@ export function OrbFrame() {
   // Dodge the mouse: the stage is click-through, so the page never sees the cursor. Rust reports it (stage_cursor_pos)
   // and the pure rules in orbDodge.ts decide whether the orb steps left or right. Polls only while the orb is on screen.
   useEffect(() => {
-    const reset = () => {
+    const homeTheOrb = () => {
       if (dodgeRef.current !== 0) {
         dodgeRef.current = 0;
         applyRect(frameRef.current, rect, isShown, orbPosition);
@@ -769,7 +769,7 @@ export function OrbFrame() {
       }
     };
     if (!orbDodge || !isShown || !rect || calibrating || !isTauri()) {
-      reset();
+      homeTheOrb();
       return;
     }
     let st: DodgeState = DODGE_START;
@@ -806,7 +806,7 @@ export function OrbFrame() {
     }, 70);
     return () => {
       window.clearInterval(id);
-      reset();
+      homeTheOrb();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orbDodge, isShown, rect, calibrating, orbPosition, capsuleStyle]);

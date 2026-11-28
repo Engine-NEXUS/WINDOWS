@@ -442,6 +442,13 @@ export function finishSpokenResult(spokenFor: string, opts?: FinishSpokenResultO
         // A spoken question ("Shall I start?") gets one short listening window.
         // If no offer was pending, open the follow-up window for normal mode.
         void (async () => {
+          // A typing session ("type for me" dictation, the Ghostwriter room) keeps the mic open after NEXUS's own line, so
+          // the next sentence is typed without waking it again. Nothing else here (offer, follow-up, orb hide) applies.
+          const { isTypingMode, maybeGhostRelisten } = await import("./ghostHotMic");
+          if (await isTypingMode()) {
+            await maybeGhostRelisten();
+            return;
+          }
           const offerOpened = await openPendingOfferWindow();
           if (!offerOpened && !wasLongRunning && !opts?.replyWasError) {
             if (replyNeedsInput(opts?.spokenText)) {

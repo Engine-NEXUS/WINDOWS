@@ -65,6 +65,19 @@ describe("finishSpokenResult (result → done → idle handshake)", () => {
     await new Promise((r) => setTimeout(r, 25));
   });
 
+  it("a typing session reopens the mic after NEXUS's own line instead of hiding the orb", async () => {
+    invokeMock.mockImplementation(async (cmd: string) => (cmd === "typing_mode_active" ? true : false));
+    expect(finishSpokenResult("req-1")).toBe(true);
+    await vi.advanceTimersByTimeAsync(150);
+    // The dynamic imports in the chain are real async work: let them run on the real clock, then restore the fake one.
+    vi.useRealTimers();
+    await new Promise((r) => setTimeout(r, 300));
+    vi.useFakeTimers();
+    const asked = invokeMock.mock.calls.map((c) => c[0]);
+    expect(asked).toContain("typing_mode_active");
+    expect(asked, "the relisten path was taken (it checks for a meeting first)").toContain("meeting_active");
+  });
+
   it("current turn resets the orb to idle and signals done", async () => {
     expect(finishSpokenResult("req-1")).toBe(true);
     expect(getCurrentRequestId()).toBeNull();

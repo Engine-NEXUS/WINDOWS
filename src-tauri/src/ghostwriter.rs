@@ -16,9 +16,11 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// Idle expiry: 10 minutes of silence ends the session (draft kept in
-/// memory for resume via re-entry).
-const SESSION_IDLE_TIMEOUT: Duration = Duration::from_secs(600);
+/// Idle expiry: 45 seconds of silence ends the session as "done" (the draft is parked, not thrown away, and comes
+/// back when the room is opened again within `PARK_KEEP`).
+const SESSION_IDLE_TIMEOUT: Duration = Duration::from_secs(45);
+/// How long a finished session's draft is kept for a re-entry.
+const PARK_KEEP: Duration = Duration::from_secs(30 * 60);
 
 /// A Ghostwriter session: who we're writing to, on which channel, and the ink.
 #[derive(Debug, Clone)]
@@ -41,13 +43,24 @@ impl GhostSession {
 }
 
 static SESSION: Mutex<Option<GhostSession>> = Mutex::new(None);
+/// The last finished session (said "done" or went quiet), kept so its draft is not lost. Lock order: SESSION then PARKED.
+static PARKED: Mutex<Option<(GhostSession, Instant)>> = Mutex::new(None);
+
+/// Park a finished session's draft (an empty page is not worth keeping).
+fn park(s: GhostSession) {
+    if !s.draft.trim().is_empty() {
+        *PARKED.lock().unwrap() = Some((s, Instant::now()));
+    }
+}
 
 /// Is a live (unexpired) session active? Expired sessions are reaped here.
 pub fn is_active() -> bool {
     let mut guard = SESSION.lock().unwrap();
     if let Some(s) = guard.as_ref() {
         if s.expired() {
-            *guard = None;
+            if let Some(old) = guard.take() {
+                park(old);
+            }
             return false;
         }
         return true;
@@ -74,6 +87,22 @@ pub fn enter(contact: Option<String>) -> String {
             None => format!("Ghostwriter open, sir — {draft_note}. Who is this for?"),
         }
     } else {
+        // A session that just ended with "done" (or went quiet) gives its draft back instead of a blank page.
+        let parked = PARKED.lock().unwrap().take().filter(|(_, at)| at.elapsed() < PARK_KEEP).map(|(mut old, _)| {
+            if contact.is_some() {
+                old.contact = contact.clone();
+            }
+            old.touch();
+            old
+        });
+        if let Some(old) = parked {
+            let who = old.contact.clone();
+            *guard = Some(old);
+            return match who {
+                Some(c) => format!("Ghostwriter open for {c}, sir — your draft is still here."),
+                None => "Ghostwriter open, sir — your draft is still here. Who is this for?".to_string(),
+            };
+        }
         *guard = Some(GhostSession {
             contact: contact.clone(),
             channel: "whatsapp".to_string(),
@@ -90,7 +119,29 @@ pub fn enter(contact: Option<String>) -> String {
 /// Leave the room. Draft is dropped on explicit discard/exit.
 pub fn exit() -> String {
     *SESSION.lock().unwrap() = None;
+    *PARKED.lock().unwrap() = None;
     "Ghostwriter closed, sir.".to_string()
+}
+
+/// "Done": close the room and keep the page exactly as it is (nothing is discarded, nothing is sent). Opening the room
+/// again within `PARK_KEEP` brings the draft back.
+pub fn finish() -> String {
+    if let Some(s) = SESSION.lock().unwrap().take() {
+        park(s);
+    }
+    "Done, sir.".to_string()
+}
+
+/// True once, when a live session has been quiet past the idle limit: it is finished the same way as "done".
+pub fn take_idle_finish() -> bool {
+    let mut guard = SESSION.lock().unwrap();
+    let expired = guard.as_ref().map_or(false, |s| s.expired());
+    if expired {
+        if let Some(old) = guard.take() {
+            park(old);
+        }
+    }
+    expired
 }
 
 /// Clear the ink but stay in the room (after a send — ready for the
@@ -118,7 +169,32 @@ pub enum TurnOutcome {
 /// Allowlisted commands. Everything else is ink — including sentences
 /// containing "send".
 fn match_command(text: &str) -> Option<TurnOutcome> {
+    // STT adds punctuation ("Done."); compare the words.
     let t = text.trim().to_lowercase();
+    let t = t.trim_end_matches(['.', ',', '!', '?']).trim().to_string();
+
+    // "Done" family: close the room and keep the page as it is. Whole utterance only, so a draft line that merely
+    // contains these words ("I am not done yet") stays ink.
+    let bare = {
+        let mut w: Vec<&str> = t
+            .split_whitespace()
+            .map(|x| x.trim_matches(|c: char| !c.is_alphanumeric() && c != '\''))
+            .filter(|x| !x.is_empty())
+            .collect();
+        while w.first().map_or(false, |x| matches!(*x, "ok" | "okay" | "nexus" | "yeah" | "so" | "right" | "alright")) {
+            w.remove(0);
+        }
+        while w.last().map_or(false, |x| matches!(*x, "please" | "now" | "nexus" | "sir")) {
+            w.pop();
+        }
+        w.join(" ")
+    };
+    if ["done", "i'm done", "i am done", "we're done", "we are done", "all done", "that's it", "that is it", "that's all", "that is all",
+        "finished", "i'm finished", "i am finished", "finish", "finish writing", "done writing", "close it", "close this"]
+        .contains(&bare.as_str())
+    {
+        return Some(TurnOutcome::Exited(finish()));
+    }
 
     // Exit doors — every sayable form of leaving the room.
     if ["discard", "forget it", "command mode", "close ghostwriter", "exit ghostwriter",
@@ -301,6 +377,7 @@ mod tests {
 
     fn fresh(contact: Option<&str>) {
         *SESSION.lock().unwrap() = None;
+        *PARKED.lock().unwrap() = None;
         enter(contact.map(|s| s.to_string()));
     }
 
@@ -395,5 +472,68 @@ mod tests {
             None => panic!("expected session"),
         }
         *SESSION.lock().unwrap() = None;
+    }
+
+    #[test]
+    fn done_closes_the_room_and_keeps_the_page_as_it_is() {
+        let _g = TEST_LOCK.lock().unwrap();
+        exit();
+        fresh(Some("mom"));
+        handle_turn("I miss you.");
+        for said in ["Done.", "ok done", "I'm done", "That's it.", "Nexus, all done please"] {
+            enter(Some("mom".to_string()));
+            assert!(card_state().map_or(false, |(_, d)| d.contains("I miss you")), "draft lost before {said}");
+            match handle_turn(said) {
+                TurnOutcome::Exited(r) => assert_eq!(r, "Done, sir.", "{said}"),
+                other => panic!("{said}: expected Exited, got {other:?}"),
+            }
+            assert!(!is_active(), "{said}: room closed");
+        }
+        enter(None);
+        let (_, d) = card_state().expect("re-opened");
+        assert!(d.contains("I miss you"), "the draft is still there after done: {d}");
+        exit();
+    }
+
+    #[test]
+    fn done_inside_a_sentence_is_ink_not_a_door() {
+        let _g = TEST_LOCK.lock().unwrap();
+        exit();
+        fresh(Some("mom"));
+        match handle_turn("I am not done yet") {
+            TurnOutcome::Dictated(d) => assert!(d.contains("not done yet")),
+            other => panic!("expected ink, got {other:?}"),
+        }
+        exit();
+    }
+
+    #[test]
+    fn punctuation_does_not_hide_an_exit_door() {
+        let _g = TEST_LOCK.lock().unwrap();
+        exit();
+        fresh(Some("mom"));
+        match handle_turn("Discard.") {
+            TurnOutcome::Exited(_) => {}
+            other => panic!("expected Exited, got {other:?}"),
+        }
+        assert!(!is_active());
+        exit();
+    }
+
+    #[test]
+    fn silence_finishes_the_room_once_and_keeps_the_draft() {
+        let _g = TEST_LOCK.lock().unwrap();
+        exit();
+        fresh(Some("mom"));
+        handle_turn("see you soon");
+        assert!(!take_idle_finish(), "a fresh session is not idle");
+        SESSION.lock().unwrap().as_mut().unwrap().last_active =
+            Instant::now().checked_sub(SESSION_IDLE_TIMEOUT + Duration::from_secs(1)).unwrap();
+        assert!(take_idle_finish(), "quiet past the limit finishes it");
+        assert!(!take_idle_finish(), "and only once");
+        assert!(!is_active());
+        enter(None);
+        assert!(card_state().unwrap().1.contains("See you soon"), "draft kept");
+        exit();
     }
 }

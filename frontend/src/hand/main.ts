@@ -18,6 +18,7 @@ import {
   cameraHint,
   chooseDelegate,
   isLikelyCovered,
+  warmedUp,
   median,
   needsCpuTrial,
   percentile,
@@ -60,6 +61,15 @@ let gpuBusy = false;
 // clears it immediately.
 let coveredSinceMs: number | null = null;
 let covered = false;
+// When the first frame was processed: the covered judgement waits for the camera's warm-up (see warmedUp).
+let firstFrameMs: number | null = null;
+// The camera stopped delivering (unplugged, privacy shutter, taken by another app, sleep): told to Rust once.
+let endedReported = false;
+function reportCameraEnded() {
+  if (endedReported) return;
+  endedReported = true;
+  void invoke("hand_error", { message: "camera track ended" }).catch(() => {});
+}
 const COVERED_DEBOUNCE_MS = 2500;
 // A tiny offscreen canvas, reused every frame, for the brightness/variance sample — far cheaper
 // than the MediaPipe inference already running on the same frame.
@@ -341,8 +351,9 @@ async function boot() {
       return;
     }
     if (!shouldProcessFrame(frameIdx, now, lastHandMs, gpuBusy)) return;
+    if (firstFrameMs === null) firstFrameMs = now;
     const [brightness, variance] = sampleCoverage(src, w, h);
-    if (isLikelyCovered(brightness, variance)) {
+    if (warmedUp(now, firstFrameMs) && isLikelyCovered(brightness, variance)) {
       if (coveredSinceMs === null) coveredSinceMs = now;
       covered = now - coveredSinceMs >= COVERED_DEBOUNCE_MS;
     } else {
@@ -380,13 +391,19 @@ async function boot() {
   };
   if (needVideo && "requestVideoFrameCallback" in video) video.requestVideoFrameCallback(onRvfc);
 
+  // The camera track ending (unplugged, privacy shutter, another app took it) must end the session, not leave it armed.
+  cam.track.addEventListener("ended", reportCameraEnded);
+
   if (MSTP) {
     const reader = new MSTP({ track: cam.track, maxBufferSize: 1 }).readable.getReader();
     let offset: number | null = null;
     void (async () => {
       for (;;) {
-        const { value: frame, done } = await reader.read();
-        if (done || !frame) break;
+        const { value: frame, done } = await reader.read().catch(() => ({ value: undefined, done: true }));
+        if (done || !frame) {
+          reportCameraEnded();
+          break;
+        }
         win.track++;
         if (source === "track") recent.cam++;
         try {

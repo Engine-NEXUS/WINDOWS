@@ -250,7 +250,7 @@ fn start_dictation_session<R: Runtime>(app: &AppHandle<R>) {
             if crate::dictation::idle_expired() {
                 set_dictation_active(false);
                 let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-                speak_line(&app, "Stopped typing, sir. I heard nothing for thirty seconds.".to_string(), &request_id);
+                speak_line(&app, "Done, sir.".to_string(), &request_id);
                 clear_active_request(&request_id);
                 return;
             }
@@ -270,6 +270,13 @@ pub fn set_dictation_active(active: bool) {
 #[tauri::command]
 pub fn dictation_active() -> bool {
     is_dictation_active()
+}
+
+/// A typing session is open (dictation into the window in front, or the Ghostwriter room). The frontend keeps the
+/// microphone open between turns while this is true, so what you say is typed without waking NEXUS each time.
+#[tauri::command]
+pub fn typing_mode_active() -> bool {
+    is_dictation_active() || crate::ghostwriter::is_active()
 }
 
 // ─── Counsel Mode (F1b) ─────────────────────────────────────────────
@@ -1478,7 +1485,7 @@ async fn process_transcript_inner<R: Runtime>(
         if crate::dictation::is_stop_phrase(trimmed) {
             set_dictation_active(false);
             let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-            speak_line(&app, "Stopped typing, sir.".to_string(), &request_id);
+            speak_line(&app, "Done, sir.".to_string(), &request_id);
             clear_active_request(&request_id);
             return Ok(ProcessResult {
                 request_id,
@@ -1768,7 +1775,7 @@ async fn process_transcript_inner<R: Runtime>(
             ParsedIntent::StartDictation => {
                 start_dictation_session(&app);
                 let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-                speak_line(&app, "Dictation started, sir. Say new line for a line break, or scratch that to undo.".to_string(), &request_id);
+                speak_line(&app, "Typing, sir. Say done when you're finished.".to_string(), &request_id);
                 clear_active_request(&request_id);
                 return Ok(ProcessResult {
                     request_id,
@@ -2149,7 +2156,7 @@ async fn process_transcript_inner<R: Runtime>(
             ParsedIntent::StartDictation => {
                 start_dictation_session(&app);
                 let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-                speak_line(&app, "Dictation started, sir. Say new line for a line break, or scratch that to undo.".to_string(), &request_id);
+                speak_line(&app, "Typing, sir. Say done when you're finished.".to_string(), &request_id);
                 clear_active_request(&request_id);
                 return Ok(ProcessResult {
                     request_id,
@@ -8100,45 +8107,42 @@ async fn run_watch_agent_task<R: Runtime>(
         }
     };
 
-    // If it's a CLI tool with a direct adapter, start sidecar watch if available
-    let adapter_opt = agent_watch_adapter_for(&target);
-    if let Some(adapter_type) = adapter_opt {
-        if crate::agent_watch::sidecar_unavailable_reason().is_none() {
-            match crate::agent_watch::start_watch(
-                app.clone(),
-                adapter_type.to_string(),
-                project_dir.clone(),
-                None,
-            )
+    // Watch the agent the owner is already running, through its hook (the real Stop event). The watch keeps the laptop
+    // awake while it waits and says the finish line itself. It never starts a new agent session: that is "ask claude to ...".
+    let mut agent = crate::agent_hooks::Agent::from_name(&target.to_lowercase());
+    let mut target = target;
+    if agent.is_none() && agent_name.is_none() {
+        // "until it finishes": the agent in the window in front, or the one running under that window's process.
+        let title = crate::live::commands::window::get_foreground_window_title().unwrap_or_default().to_lowercase();
+        agent = crate::agent_hooks::agent_in_title(&title);
+        if agent.is_none() {
+            agent = tauri::async_runtime::spawn_blocking(|| {
+                let fg = crate::browser_url::foreground_pid()?;
+                let snaps = crate::session_observer::ProcSampler::new().sample();
+                crate::agent_hooks::agent_under(fg, &snaps, std::process::id())
+            })
             .await
-            {
-                Ok(_id) => {
-                    let speech = format!(
-                        "Understood, sir. I'm watching over {} — I'll let you know the moment the response is received and it has stopped running.",
-                        target
-                    );
-                    return say_and_finish(&app, request_id, speech);
-                }
-                Err(e) => {
-                    tracing::warn!("run_watch_agent_task: CLI sidecar watch start failed ({e}), using desktop monitor");
-                }
-            }
+            .ok()
+            .flatten();
+        }
+        if let Some(a) = agent {
+            target = a.name().to_string();
         }
     }
-
-    // For desktop IDEs, GUI apps, or non-CLI tasks, start desktop/quiescence watch
-    let _ = crate::agent_watch::start_desktop_or_ide_watch(
-        app.clone(),
-        target.clone(),
-        project_dir,
-    )
-    .await;
-
-    let speech = format!(
-        "Understood, sir. I'm watching over {} — I will alert you as soon as the response is received and it has stopped running.",
-        target
-    );
-    say_and_finish(&app, request_id, speech)
+    let state = match agent {
+        None => crate::agent_watch::WatchHook::Unknown,
+        Some(a) if a.observe_only() => crate::agent_watch::WatchHook::NoHook(a.label().to_string()),
+        Some(a) if !crate::agent_hooks::config_path(a).map_or(false, |c| crate::agent_hooks::is_installed(a, &c)) => {
+            crate::agent_watch::WatchHook::NotInstalled { label: a.label().to_string(), name: a.name().to_string() }
+        }
+        Some(a) => crate::agent_watch::WatchHook::Ready(a.label().to_string()),
+    };
+    if let (crate::agent_watch::WatchHook::Ready(_), Some(a)) = (&state, agent) {
+        let workdir = crate::agent_hooks::last_cwd(a);
+        let _ = crate::agent_watch::start_desktop_or_ide_watch(app.clone(), target.clone(), workdir).await;
+    }
+    let _ = project_dir; // no longer a filter: the agent's own last folder (above) is the one that counts
+    say_and_finish(&app, request_id, crate::agent_watch::watch_reply(&state, &crate::agent_hooks::Agent::spoken_list()))
 }
 
 async fn run_play_music<R: Runtime>(
@@ -9894,6 +9898,23 @@ async fn run_ghostwriter_enter<R: Runtime>(
     let _ = show_ghostwriter_card(&app).await;
     speak_line(&app, reply, &request_id);
     clear_active_request(&request_id);
+    // Quiet for a while = done: the room closes on its own with the page kept as it is.
+    let watch_app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            // take_idle_finish first: is_active() would reap an expired room silently.
+            if crate::ghostwriter::take_idle_finish() {
+                let (request_id, _) = install_new_request(Subsystem::LocalCommand);
+                speak_line(&watch_app, "Done, sir.".to_string(), &request_id);
+                clear_active_request(&request_id);
+                return;
+            }
+            if !crate::ghostwriter::is_active() {
+                return;
+            }
+        }
+    });
     Ok(ProcessResult {
         request_id,
         subsystem: Subsystem::LocalCommand,
