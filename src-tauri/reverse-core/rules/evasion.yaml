@@ -1,0 +1,90 @@
+rules:
+  - name: check for a debugger
+    namespace: anti-analysis/debugger
+    severity: low
+    attack: ["T1622 Debugger Evasion"]
+    description: Calls both the local and the remote debugger checks (IsDebuggerPresent alone is common in normal runtimes).
+    features:
+      and: [{api: IsDebuggerPresent}, {api: CheckRemoteDebuggerPresent}]
+    examples:
+      - {expect: true, apis: [IsDebuggerPresent, CheckRemoteDebuggerPresent]}
+      - {expect: false, apis: [IsDebuggerPresent]}
+
+  - name: check for a virtual machine or sandbox
+    namespace: anti-analysis/vm
+    severity: medium
+    attack: ["T1497.001 System Checks"]
+    description: References drivers, services or modules that only exist inside analysis sandboxes and VMs.
+    features:
+      count:
+        n: 2
+        of: [{string: VBoxService}, {string: VBoxGuest}, {string: vmtoolsd}, {string: VMwareService}, {string: SbieDll.dll}, {string: VBoxHook}, {string: vmci.sys}, {string: prl_tools}]
+    examples:
+      - {expect: true, strings: [VBoxService.exe, SbieDll.dll]}
+      - {expect: false, strings: [VBoxService.exe]}
+
+  - name: disable security tools
+    namespace: defense-evasion/impair-defenses
+    severity: high
+    attack: ["T1562.001 Disable or Modify Tools"]
+    description: Turns off Windows Defender or the firewall.
+    features:
+      or:
+        - regex: 'DisableAntiSpyware|DisableRealtimeMonitoring|DisableBehaviorMonitoring'
+        - regex: 'Set-MpPreference\s+-Disable'
+        - regex: 'netsh\s+(adv)?firewall\s+set\s+\w+\s+state\s+off'
+    examples:
+      - {expect: true, strings: ['powershell Set-MpPreference -DisableRealtimeMonitoring $true']}
+      - {expect: true, strings: ['netsh advfirewall set allprofiles state off']}
+      - {expect: false, strings: ['netsh advfirewall show allprofiles']}
+
+  - name: clear Windows event logs
+    namespace: defense-evasion/indicator-removal
+    severity: medium
+    attack: ["T1070.001 Clear Windows Event Logs"]
+    description: Clears event logs via API or wevtutil.
+    features:
+      or:
+        - api: ClearEventLog
+        - regex: 'wevtutil(\.exe)?\s+cl\b'
+    examples:
+      - {expect: true, apis: [ClearEventLogW]}
+      - {expect: true, strings: ['wevtutil cl Security']}
+      - {expect: false, apis: [OpenEventLog]}
+
+  - name: delete volume shadow copies
+    namespace: impact/inhibit-recovery
+    severity: high
+    attack: ["T1490 Inhibit System Recovery"]
+    description: Removes backups and recovery options.
+    features:
+      or:
+        - regex: 'vssadmin(\.exe)?\s+delete\s+shadows'
+        - regex: 'wmic\s+shadowcopy\s+delete'
+        - regex: 'bcdedit.*recoveryenabled\s+no'
+    examples:
+      - {expect: true, strings: ['vssadmin delete shadows /all /quiet']}
+      - {expect: true, strings: ['bcdedit /set {default} recoveryenabled no']}
+      - {expect: false, strings: ['vssadmin list shadows']}
+
+  - name: resolve APIs at run time
+    namespace: anti-analysis/obfuscation
+    severity: info
+    attack: ["T1027.007 Dynamic API Resolution"]
+    description: Loads libraries and looks up functions by name while running.
+    features:
+      and: [{api: LoadLibrary}, {api: GetProcAddress}]
+    examples:
+      - {expect: true, apis: [LoadLibraryA, GetProcAddress]}
+      - {expect: false, apis: [GetProcAddress]}
+
+  - name: is packed or protected
+    namespace: anti-analysis/packing
+    severity: medium
+    attack: ["T1027.002 Software Packing"]
+    description: Section layout, entropy or import table indicate a packer/protector (heuristic - a lead, not proof).
+    features:
+      characteristic: packed
+    examples:
+      - {expect: true, chars: [packed]}
+      - {expect: false, chars: [is_dll]}

@@ -1,0 +1,140 @@
+rules:
+  - name: log keystrokes
+    namespace: collection/keylogging
+    severity: medium
+    attack: ["T1056.001 Keylogging"]
+    description: Installs a keyboard hook or polls key state together with the foreground window.
+    features:
+      or:
+        - and:
+            - api: SetWindowsHookEx
+            - api: CallNextHookEx
+            - count: {n: 2, of: [{api: GetAsyncKeyState}, {api: GetKeyboardState}, {api: MapVirtualKey}, {api: ToUnicode}, {api: ToUnicodeEx}, {api: GetKeyNameText}]}
+        - and:
+            - api: GetAsyncKeyState
+            - api: GetForegroundWindow
+            - api: GetWindowText
+            - or: [{api: WriteFile}, {api: InternetOpen}, {api: send}, {api: fopen}]
+    examples:
+      - {expect: true, apis: [SetWindowsHookExW, CallNextHookEx, GetKeyboardState, ToUnicode]}
+      - {expect: true, apis: [GetAsyncKeyState, GetForegroundWindow, GetWindowTextW, WriteFile]}
+      - {expect: false, apis: [SetWindowsHookExW, CallNextHookEx]}
+      - {expect: false, apis: [SetWindowsHookExW, CallNextHookEx, GetKeyboardState]}
+      - {expect: false, apis: [GetAsyncKeyState, GetForegroundWindow]}
+
+  - name: capture screenshots
+    namespace: collection/screen
+    severity: low
+    attack: ["T1113 Screen Capture"]
+    description: Copies the desktop into a bitmap.
+    features:
+      and:
+        - api: GetDesktopWindow
+        - api: BitBlt
+        - api: CreateCompatibleBitmap
+        - or: [{api: GetDIBits}, {api: GdipSaveImageToFile}, {api: GdipCreateBitmapFromHBITMAP}]
+    examples:
+      - {expect: true, apis: [GetDesktopWindow, BitBlt, CreateCompatibleBitmap, GetDIBits]}
+      - {expect: false, apis: [BitBlt, CreateCompatibleBitmap]}
+
+  - name: read the clipboard
+    namespace: collection/clipboard
+    severity: low
+    attack: ["T1115 Clipboard Data"]
+    description: Opens the clipboard and reads its contents.
+    features:
+      and:
+        - api: OpenClipboard
+        - api: GetClipboardData
+    examples:
+      - {expect: true, apis: [OpenClipboard, GetClipboardData]}
+      - {expect: false, apis: [OpenClipboard, SetClipboardData]}
+
+  - name: record audio
+    namespace: collection/audio
+    severity: low
+    attack: ["T1123 Audio Capture"]
+    description: Records from a microphone through the waveIn API.
+    features:
+      and:
+        - api: waveInOpen
+        - api: waveInStart
+    examples:
+      - {expect: true, apis: [waveInOpen, waveInStart]}
+      - {expect: false, apis: [waveOutOpen]}
+
+  - name: capture video from a camera
+    namespace: collection/video
+    severity: low
+    attack: ["T1125 Video Capture"]
+    description: Creates a video capture window or media-foundation capture source.
+    features:
+      or: [{api: capCreateCaptureWindow}, {api: MFCreateDeviceSource}]
+    examples:
+      - {expect: true, apis: [capCreateCaptureWindowA]}
+      - {expect: false, apis: [MFStartup]}
+
+  - name: steal browser credentials
+    namespace: credential-access/browser
+    severity: high
+    attack: ["T1555.003 Credentials from Web Browsers"]
+    description: References browser credential stores and the API that decrypts them.
+    features:
+      and:
+        - or: [{string: Login Data}, {string: logins.json}, {string: key4.db}, {string: Web Data}]
+        - api: CryptUnprotectData
+        - or: [{string: Chrome}, {string: Firefox}, {string: Edge}, {string: Brave}, {string: User Data}]
+    examples:
+      - {expect: true, apis: [CryptUnprotectData], strings: ["Login Data", "\\Google\\Chrome\\User Data"]}
+      - {expect: false, apis: [CryptUnprotectData], strings: ["Chrome"]}
+      - {expect: false, strings: ["Login Data", "Chrome"]}
+
+  - name: collect basic system information
+    namespace: discovery/system
+    severity: low
+    attack: ["T1082 System Information Discovery"]
+    description: Reads computer name, user name, OS version or hardware information.
+    features:
+      count:
+        n: 3
+        of: [{api: GetComputerName}, {api: GetUserName}, {api: GetSystemInfo}, {api: GetVersionEx}, {api: RtlGetVersion}, {api: GetNativeSystemInfo}, {api: GlobalMemoryStatusEx}]
+    examples:
+      - {expect: true, apis: [GetComputerNameW, GetUserNameW, GetSystemInfo]}
+      - {expect: false, apis: [GetComputerNameW, GetUserNameW]}
+
+  - name: enumerate running processes
+    namespace: discovery/process
+    severity: info
+    attack: ["T1057 Process Discovery"]
+    description: Lists running processes.
+    features:
+      or:
+        - and: [{api: CreateToolhelp32Snapshot}, {or: [{api: Process32First}, {api: Process32Next}]}]
+        - api: EnumProcesses
+        - api: NtQuerySystemInformation
+    examples:
+      - {expect: true, apis: [CreateToolhelp32Snapshot, Process32FirstW]}
+      - {expect: true, apis: [EnumProcesses]}
+      - {expect: false, apis: [CreateToolhelp32Snapshot]}
+
+  - name: enumerate files and directories
+    namespace: discovery/file-system
+    severity: info
+    attack: ["T1083 File and Directory Discovery"]
+    description: Walks directories.
+    features:
+      and: [{api: FindFirstFile}, {api: FindNextFile}]
+    examples:
+      - {expect: true, apis: [FindFirstFileW, FindNextFileW]}
+      - {expect: false, apis: [FindFirstFileW]}
+
+  - name: read the registry
+    namespace: discovery/registry
+    severity: info
+    attack: ["T1012 Query Registry"]
+    description: Opens registry keys and reads values.
+    features:
+      and: [{or: [{api: RegOpenKeyEx}, {api: RegOpenKey}]}, {or: [{api: RegQueryValueEx}, {api: RegGetValue}]}]
+    examples:
+      - {expect: true, apis: [RegOpenKeyExW, RegQueryValueExW]}
+      - {expect: false, apis: [RegOpenKeyExW]}

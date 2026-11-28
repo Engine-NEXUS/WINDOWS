@@ -1,0 +1,111 @@
+rules:
+  - name: communicate over HTTP(S) with WinINet
+    namespace: communication/http
+    severity: info
+    attack: ["T1071.001 Web Protocols"]
+    description: Opens HTTP connections through the WinINet API.
+    features:
+      and:
+        - api: InternetOpen
+        - or: [{api: InternetConnect}, {api: InternetOpenUrl}]
+        - or: [{api: HttpOpenRequest}, {api: HttpSendRequest}, {api: InternetReadFile}, {api: InternetOpenUrl}]
+    examples:
+      - {expect: true, apis: [InternetOpenA, InternetConnectA, HttpOpenRequestA]}
+      - {expect: true, apis: [InternetOpenW, InternetOpenUrlW]}
+      - {expect: false, apis: [InternetOpenA]}
+
+  - name: communicate over HTTP(S) with WinHTTP
+    namespace: communication/http
+    severity: info
+    attack: ["T1071.001 Web Protocols"]
+    description: Opens HTTP connections through the WinHTTP API.
+    features:
+      and:
+        - api: WinHttpOpen
+        - api: WinHttpConnect
+        - or: [{api: WinHttpOpenRequest}, {api: WinHttpSendRequest}]
+    examples:
+      - {expect: true, apis: [WinHttpOpen, WinHttpConnect, WinHttpSendRequest]}
+      - {expect: false, apis: [WinHttpOpen, WinHttpConnect]}
+
+  - name: download a file from the internet
+    namespace: communication/download
+    severity: medium
+    attack: ["T1105 Ingress Tool Transfer"]
+    description: Downloads data to disk (URLDownloadToFile, or read-from-URL plus write-to-file).
+    features:
+      or:
+        - or: [{api: URLDownloadToFile}, {api: URLDownloadToCacheFile}]
+        - and:
+            - or: [{api: InternetOpenUrl}, {api: InternetReadFile}, {api: WinHttpReadData}]
+            - api: CreateFile
+            - api: WriteFile
+            - or: [{api: WinExec}, {api: ShellExecute}, {api: CreateProcess}]
+    examples:
+      - {expect: true, apis: [URLDownloadToFileW]}
+      - {expect: true, apis: [InternetReadFile, CreateFileW, WriteFile, ShellExecuteW]}
+      - {expect: false, apis: [InternetReadFile, CreateFileW, WriteFile]}
+      - {expect: false, apis: [InternetReadFile]}
+
+  - name: raw socket communication
+    namespace: communication/socket
+    severity: info
+    attack: ["T1095 Non-Application Layer Protocol"]
+    description: Creates sockets and connects/sends/receives directly.
+    features:
+      and:
+        - api: WSAStartup
+        - api: socket
+        - api: connect
+        - or: [{api: send}, {api: recv}, {api: WSASend}, {api: WSARecv}]
+    examples:
+      - {expect: true, apis: [WSAStartup, socket, connect, send]}
+      - {expect: false, apis: [WSAStartup, socket, connect]}
+
+  - name: listen for incoming connections
+    namespace: communication/socket
+    severity: info
+    description: Binds a socket and accepts inbound connections.
+    features:
+      and:
+        - api: bind
+        - api: listen
+        - api: accept
+    examples:
+      - {expect: true, apis: [bind, listen, accept]}
+      - {expect: false, apis: [bind, listen]}
+
+  - name: resolve host names
+    namespace: communication/dns
+    severity: info
+    description: Resolves domain names to addresses.
+    features:
+      or: [{api: getaddrinfo}, {api: GetAddrInfoW}, {api: gethostbyname}, {api: DnsQuery}, {api: DnsQuery_A}, {api: DnsQuery_W}]
+    examples:
+      - {expect: true, apis: [getaddrinfo]}
+      - {expect: false, apis: [socket]}
+
+  - name: reference a Tor hidden service
+    namespace: communication/anonymity
+    severity: medium
+    attack: ["T1090.003 Multi-hop Proxy"]
+    description: Contains a .onion address.
+    features:
+      regex: '[a-z2-7]{16,56}\.onion\b'
+    examples:
+      - {expect: true, strings: ["http://expyuzz4wqqyqhjn.onion/"]}
+      - {expect: false, strings: ["onion.example.com"]}
+
+  - name: use a chat service as a command channel
+    namespace: communication/web-service
+    severity: medium
+    attack: ["T1102 Web Service"]
+    description: Talks to the Telegram bot API or a Discord webhook.
+    features:
+      or:
+        - regex: 'api\.telegram\.org/bot'
+        - regex: 'discord(app)?\.com/api/webhooks/'
+    examples:
+      - {expect: true, strings: ["https://api.telegram.org/bot123:abc/sendMessage"]}
+      - {expect: true, strings: ["https://discord.com/api/webhooks/1/x"]}
+      - {expect: false, strings: ["https://api.example.org/bot-detection"]}

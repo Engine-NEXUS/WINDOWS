@@ -1,0 +1,124 @@
+rules:
+  - name: ransom note language
+    namespace: impact/ransomware
+    severity: high
+    attack: ["T1486 Data Encrypted for Impact"]
+    description: Contains ransom-note phrasing and payment references.
+    features:
+      count:
+        n: 2
+        of:
+          - regex: 'your (files|data|documents) (have been|are|were) (encrypted|locked)'
+          - regex: 'decrypt (your|my) (files|data)'
+          - regex: 'bitcoin|monero|\bbtc\b wallet'
+          - regex: 'private key.*(pay|ransom)|(pay|ransom).*private key'
+    examples:
+      - {expect: true, strings: ["All your files have been encrypted", "Send bitcoin to the wallet below"]}
+      - {expect: false, strings: ["your files have been saved"]}
+
+  - name: is a kernel driver
+    namespace: host-interaction/driver
+    severity: info
+    description: Native-subsystem image importing the kernel (ntoskrnl / hal).
+    features:
+      characteristic: is_driver
+    examples:
+      - {expect: true, chars: [is_driver]}
+      - {expect: false, chars: [is_gui]}
+
+  - name: runs as a Windows service
+    namespace: host-interaction/service
+    severity: info
+    description: Registers a service main function with the service control manager.
+    features:
+      or: [{api: StartServiceCtrlDispatcher}, {api: RegisterServiceCtrlHandler}, {api: RegisterServiceCtrlHandlerEx}]
+    examples:
+      - {expect: true, apis: [StartServiceCtrlDispatcherW]}
+      - {expect: false, apis: [OpenSCManagerW]}
+
+  - name: requires administrator rights
+    namespace: host-interaction/privilege
+    severity: info
+    description: The manifest asks Windows to elevate it (UAC prompt).
+    features:
+      characteristic: requires_admin
+    examples:
+      - {expect: true, chars: [requires_admin]}
+      - {expect: false, chars: [is_gui]}
+
+  - name: create other processes
+    namespace: host-interaction/process
+    severity: info
+    description: Starts other programs.
+    features:
+      or: [{api: CreateProcess}, {api: ShellExecute}, {api: ShellExecuteEx}, {api: WinExec}, {api: CreateProcessAsUser}, {api: CreateProcessWithLogonW}]
+    examples:
+      - {expect: true, apis: [CreateProcessW]}
+      - {expect: true, apis: [ShellExecuteExW]}
+      - {expect: false, apis: [OpenProcess]}
+
+  - name: write and delete files
+    namespace: host-interaction/file-system
+    severity: info
+    description: Creates/writes files and removes them.
+    features:
+      and: [{api: CreateFile}, {api: WriteFile}, {or: [{api: DeleteFile}, {api: MoveFileEx}, {api: SHFileOperation}]}]
+    examples:
+      - {expect: true, apis: [CreateFileW, WriteFile, DeleteFileW]}
+      - {expect: false, apis: [CreateFileW, WriteFile]}
+
+  - name: uses Windows cryptography
+    namespace: data-manipulation/encryption
+    severity: info
+    description: Encrypts or hashes data with CryptoAPI / CNG.
+    features:
+      or: [{api: CryptEncrypt}, {api: CryptDecrypt}, {api: BCryptEncrypt}, {api: BCryptDecrypt}, {api: CryptHashData}, {api: BCryptHashData}]
+    examples:
+      - {expect: true, apis: [BCryptEncrypt]}
+      - {expect: false, apis: [CryptAcquireContextW]}
+
+  - name: has code that runs before the entry point
+    namespace: anti-analysis/tls
+    severity: info
+    description: TLS callbacks execute before the program's main entry point (also used by normal runtimes).
+    features:
+      characteristic: has_tls_callbacks
+    examples:
+      - {expect: true, chars: [has_tls_callbacks]}
+      - {expect: false, chars: [is_dll]}
+
+  - name: is a graphical program
+    namespace: host-interaction/ui
+    severity: info
+    description: Windows GUI subsystem program.
+    features:
+      and:
+        - characteristic: is_gui
+        - not: {characteristic: is_dll}
+    examples:
+      - {expect: true, chars: [is_gui]}
+      - {expect: false, chars: [is_console]}
+      - {expect: false, chars: [is_gui, is_dll]}
+
+  - name: is a console program
+    namespace: host-interaction/ui
+    severity: info
+    description: Windows console subsystem program.
+    features:
+      and:
+        - characteristic: is_console
+        - not: {characteristic: is_dll}
+    examples:
+      - {expect: true, chars: [is_console]}
+      - {expect: false, chars: [is_gui]}
+      - {expect: false, chars: [is_console, is_dll]}
+
+  - name: is not digitally signed
+    namespace: host-interaction/trust
+    severity: info
+    description: No Authenticode signature is present (presence is checked; validity is NOT verified).
+    features:
+      characteristic: unsigned
+    examples:
+      - {expect: true, chars: [unsigned]}
+      - {expect: false, chars: [has_signature]}

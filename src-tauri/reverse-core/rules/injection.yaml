@@ -1,0 +1,96 @@
+# Process injection, token abuse and credential dumping. Severity "high" is reserved for tight multi-API
+# combinations that are rare in benign software (the benign-corpus false-positive rate is measured).
+rules:
+  - name: inject code into another process
+    namespace: defense-evasion/process-injection
+    severity: high
+    attack: ["T1055 Process Injection"]
+    description: Allocates memory in another process, writes to it and starts execution there.
+    features:
+      and:
+        - or: [{api: VirtualAllocEx}, {api: NtAllocateVirtualMemory}, {api: ZwAllocateVirtualMemory}]
+        - or: [{api: WriteProcessMemory}, {api: NtWriteVirtualMemory}, {api: ZwWriteVirtualMemory}]
+        - or: [{api: CreateRemoteThread}, {api: CreateRemoteThreadEx}, {api: NtCreateThreadEx}, {api: RtlCreateUserThread}, {api: QueueUserAPC}, {api: SetThreadContext}]
+    examples:
+      - {expect: true, apis: [VirtualAllocEx, WriteProcessMemory, CreateRemoteThread]}
+      - {expect: true, apis: [NtAllocateVirtualMemory, NtWriteVirtualMemory, NtCreateThreadEx]}
+      - {expect: false, apis: [VirtualAlloc, WriteProcessMemory]}
+      - {expect: false, apis: [VirtualAllocEx, CreateRemoteThread]}
+
+  - name: inject a DLL into another process
+    namespace: defense-evasion/process-injection
+    severity: high
+    attack: ["T1055.001 Dynamic-link Library Injection"]
+    description: Writes a DLL path into another process and starts LoadLibrary there.
+    features:
+      and:
+        - api: LoadLibrary
+        - api: GetProcAddress
+        - api: VirtualAllocEx
+        - api: WriteProcessMemory
+        - or: [{api: CreateRemoteThread}, {api: CreateRemoteThreadEx}, {api: NtCreateThreadEx}]
+    examples:
+      - {expect: true, apis: [LoadLibraryA, GetProcAddress, VirtualAllocEx, WriteProcessMemory, CreateRemoteThread]}
+      - {expect: false, apis: [LoadLibraryA, GetProcAddress, VirtualAlloc]}
+
+  - name: hollow out a process (replace its code)
+    namespace: defense-evasion/process-injection
+    severity: high
+    attack: ["T1055.012 Process Hollowing"]
+    description: Creates a process, unmaps its image, writes a different image and resumes it.
+    features:
+      and:
+        - api: CreateProcess
+        - or: [{api: NtUnmapViewOfSection}, {api: ZwUnmapViewOfSection}]
+        - api: WriteProcessMemory
+        - or: [{api: SetThreadContext}, {api: NtSetContextThread}, {api: Wow64SetThreadContext}]
+        - api: ResumeThread
+    examples:
+      - {expect: true, apis: [CreateProcessW, NtUnmapViewOfSection, WriteProcessMemory, SetThreadContext, ResumeThread]}
+      - {expect: false, apis: [CreateProcessW, WriteProcessMemory, ResumeThread]}
+
+  - name: queue an APC into another thread
+    namespace: defense-evasion/process-injection
+    severity: high
+    attack: ["T1055.004 Asynchronous Procedure Call"]
+    description: Opens a thread in another process and queues code to run in it.
+    features:
+      and:
+        - or: [{api: QueueUserAPC}, {api: NtQueueApcThread}, {api: NtQueueApcThreadEx}]
+        - or: [{api: OpenThread}, {api: NtOpenThread}]
+        - or: [{api: VirtualAllocEx}, {api: WriteProcessMemory}, {api: NtAllocateVirtualMemory}]
+    examples:
+      - {expect: true, apis: [QueueUserAPC, OpenThread, VirtualAllocEx]}
+      - {expect: false, apis: [QueueUserAPC, OpenThread]}
+
+  - name: enable debug privilege
+    namespace: privilege-escalation/token
+    severity: medium
+    attack: ["T1134 Access Token Manipulation"]
+    description: Looks up and enables SeDebugPrivilege on its own token (lets it open any process).
+    features:
+      and:
+        - api: OpenProcessToken
+        - api: AdjustTokenPrivileges
+        - api: LookupPrivilegeValue
+        - string: SeDebugPrivilege
+    examples:
+      - {expect: true, apis: [OpenProcessToken, AdjustTokenPrivileges, LookupPrivilegeValueW], strings: [SeDebugPrivilege]}
+      - {expect: false, apis: [OpenProcessToken, AdjustTokenPrivileges, LookupPrivilegeValueW], strings: [SeShutdownPrivilege]}
+
+  - name: dump credentials from LSASS
+    namespace: credential-access
+    severity: high
+    attack: ["T1003.001 LSASS Memory"]
+    description: References the LSASS process together with a memory-dump API, or well-known credential-dumper strings.
+    features:
+      or:
+        - and:
+            - string: lsass
+            - api: MiniDumpWriteDump
+        - count: {n: 2, of: [{string: sekurlsa}, {string: mimikatz}, {string: logonpasswords}, {string: wdigest}]}
+    examples:
+      - {expect: true, apis: [MiniDumpWriteDump], strings: ["lsass.exe"]}
+      - {expect: true, strings: [sekurlsa, "privilege::debug mimikatz"]}
+      - {expect: false, apis: [MiniDumpWriteDump], strings: [notepad.exe]}
+      - {expect: false, strings: [lsass]}

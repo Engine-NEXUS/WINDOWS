@@ -199,3 +199,7 @@ eval_set/
 reverse_corpus/
 reverse_results.json
 scripts/reverse_live/har/
+
+# Reverse Lab capability rules are source code (compiled in with include_str!), not data
+!src-tauri/reverse-core/rules/
+!src-tauri/reverse-core/rules/*.yaml
