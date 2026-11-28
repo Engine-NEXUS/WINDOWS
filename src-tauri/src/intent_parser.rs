@@ -413,6 +413,8 @@ pub enum ParsedIntent {
     /// power_plan::PlanCommand::as_str). Only about the plan NEXUS is holding; nothing else is claimed.
     #[serde(rename = "watch_plan_command")]
     WatchPlanCommand { command: String },
+    /// "when the battery is under 5 percent stop claude and shut down" / "allow battery shutdown" (battery_guard.rs).
+    BatteryGuardCommand { command: String },
     /// "Hook up Claude" / "remove the Codex hook" / "is the Claude hook installed"
     /// (`hook_action` = agent_hooks::HookAction::as_str, `agent` = agent_hooks::Agent::name).
     #[serde(rename = "agent_hook_command")]
@@ -550,6 +552,7 @@ pub fn intent_to_label(intent: &ParsedIntent) -> &'static str {
         ParsedIntent::WatchAgentTask { .. } => "watch_agent_task",
         ParsedIntent::WatchThenPower { .. } => "watch_then_power",
         ParsedIntent::WatchPlanCommand { .. } => "watch_plan_command",
+        ParsedIntent::BatteryGuardCommand { .. } => "battery_guard_command",
         ParsedIntent::AgentHookCommand { .. } => "agent_hook_command",
         ParsedIntent::PlayMusic { .. } => "play_music",
         ParsedIntent::OpenMusicPlayer { .. } => "open_music_player",
@@ -718,6 +721,16 @@ fn parse_deterministic_inner(transcript: &str) -> Option<ParseResult> {
     // Normalize common STT phonetic mishearings and soundalike phrases
     // (e.g. "goes to mode" -> "ghost mode", "open what's up" -> "open whatsapp")
     let text = normalize_phonetic_mishearings(&text);
+
+    // --- Battery guard ("when the battery is under 5 percent stop claude and shut down the laptop") ---
+    // Claimed first: the sentence contains "stop", "shut down" and an agent name, which other parsers would take.
+    if let Some(cmd) = crate::battery_guard::parse_command(&text) {
+        return Some(ParseResult {
+            intent: ParsedIntent::BatteryGuardCommand { command: cmd.as_str() },
+            confidence: 1.0,
+            source: "deterministic".to_string(),
+        });
+    }
 
     // --- Open Architecture Mapper ---
     if is_architect_command(&text) {
@@ -4632,8 +4645,20 @@ fn parse_reverse_engineer_command(text: &str) -> Option<ParseResult> {
         let trimmed = regex_captures(&trimmed, r"^what(?:'s|s)\s+(.*)$")
             .and_then(|c| c.get(1).map(|m| format!("what is {}", m.as_str().trim())))
             .unwrap_or(trimmed);
+        // A website named in the sentence: a dotted name ending in a known top-level domain (or spoken "dot").
+        let host_only = format!(
+            r"(?:https?://)?[a-z0-9][a-z0-9-]*(?:(?:\.|\s+dot\s+)[a-z0-9-]+)*(?:\.|\s+dot\s+)(?:{tlds})",
+            tlds = crate::reverse_engineer::NAMED_TLDS.join("|")
+        );
+        let domain = format!(r"{host_only}(?:/\S*)?");
+        // "github.com" is a website here, not a repository command: the code-word check ignores the bare site name
+        // (a path such as /user/repo is kept, so "reverse engineer github.com/user/repo" still goes to the repo handler).
+        let without_site = match regex::Regex::new(&host_only) {
+            Ok(re) => re.replace_all(&trimmed, " site ").into_owned(),
+            Err(_) => trimmed.clone(),
+        };
         if regex_captures(
-            &trimmed,
+            &without_site,
             r"\b(?:repo|repository|pull\s+request|pr|github|function|file|binary|exe|firmware|malware)\b|\b(?:app|play)\s+store\b",
         )
         .is_some()
@@ -4677,6 +4702,16 @@ fn parse_reverse_engineer_command(text: &str) -> Option<ParseResult> {
             // 9. "is this wordpress?", "is this site built with shopify?".
             format!(
                 r"^is\s+this(?:\s+{SITE})?(?:\s+(?:built|made|running)\s+(?:with|on|in))?\s+(?:a\s+|an\s+)?{NAMED}(?:\s+{SITE})?\s*\??$"
+            ),
+            // 10. A site named in the sentence: "what is nextjs.org built with", "how was stripe dot com built",
+            //     "what tech stack does github.com use". The runner reads the address from the sentence itself.
+            format!(
+                r"^(?:what|which)\s+(?:is|was)\s+{domain}\s+(?:built|made|created|developed|coded)\s+(?:with|using|on|in)\b[^;]*$"
+            ),
+            format!(r"^how\s+(?:was|is)\s+{domain}\s+(?:built|made|created|developed|coded)\b[^;]*$"),
+            format!(r"^how\s+did\s+(?:they|someone|people)\s+(?:build|make|create|code)\s+{domain}\b[^;]*$"),
+            format!(
+                r"^(?:what|which)\s+(?:tech(?:nology)?(?:\s+stack)?|technologies|stack|frameworks?|cms)\s+(?:is|does|did)\s+{domain}\s+(?:use|using|run|running|built)\b[^;]*$"
             ),
         ];
         if patterns.iter().any(|p| regex_captures(&trimmed, p).is_some()) {
@@ -4768,15 +4803,32 @@ impl ParseResult {
     }
 }
 
+/// A dictation request without its politeness and punctuation: "Can you type for me, please?" -> "type for me".
+fn bare_dictation_phrase(text: &str) -> String {
+    let lower = text.to_lowercase().replace([',', '.', '!', '?'], " ");
+    let mut words: Vec<&str> = lower.split_whitespace().collect();
+    loop {
+        match words.as_slice() {
+            ["can" | "could" | "will" | "would", "you", ..] => {
+                words.drain(..2);
+            }
+            ["please" | "hey" | "okay" | "ok", ..] => {
+                words.remove(0);
+            }
+            [.., "please" | "now" | "sir"] => {
+                words.pop();
+            }
+            _ => break,
+        }
+    }
+    words.join(" ")
+}
+
 fn parse_dictation_command(text: &str) -> Option<ParseResult> {
-    // STT adds punctuation ("Type for me."): compare the words.
-    let t = text.trim().to_lowercase();
-    let t = t.trim_end_matches(['.', ',', '!', '?']).trim().to_string();
-    let t = t.as_str();
-    if t == "start typing"
-        || t == "type for me"
-        || t == "type for me please"
+    let t = bare_dictation_phrase(text);
+    if t == "type for me"
         || t == "start typing for me"
+        || t == "start typing"
         || t == "type everything i say"
         || t == "type everything i speak"
         || t == "type whatever i speak"
@@ -5795,8 +5847,7 @@ fn parse_search_product(text: &str) -> Option<ParseResult> {
 ///
 /// Triggers: "ghostwriter", "ghost writer", "take a letter",
 /// "take dictation", "write this down", "start writing", "note this down",
-/// "scribe" — optionally "for <contact> [on whatsapp]". ("type for me" is NOT here: it types what you say into the
-/// window in front of you, see `parse_dictation_command`.)
+/// "scribe" and the other writer words — optionally "for <contact> [on whatsapp]".
 /// Contact is optional; the room asks when missing.
 fn parse_ghostwriter_entry(text: &str) -> Option<ParseResult> {
     // Ordered longest-first: "ghostwriter mode" must match before the
@@ -11439,6 +11490,26 @@ mod tests {
     }
 
     #[test]
+    fn a_named_site_question_that_is_not_about_a_site_stays_out_of_reverse_engineer() {
+        for phrase in [
+            "what is node.js built with",
+            "how is google.com doing today",
+            "how was the movie.md file made",
+            "what is localhost built with",
+            "what is 10.0.0.5 built with",
+            "what framework is next.js",
+            // a repository path keeps its code wording even though the host is a named site
+            "reverse engineer github.com/acme/repo",
+        ] {
+            if let Some(r) = parse_deterministic(phrase) {
+                if let ParsedIntent::NluResult { intent, .. } = r.intent {
+                    assert_ne!(intent, "reverse_engineer", "'{phrase}' must not start a scan");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn test_reverse_engineer_phrases() {
         for phrase in [
             "reverse engineer this website",
@@ -11473,6 +11544,14 @@ mod tests {
             "Let's reverse engineer this website.",
             "lets reverse engineer this app",
             "go reverse engineer this site",
+            // A site named in the sentence (2026-11-25).
+            "reverse engineer nextjs.org",
+            "what is stripe.com built with",
+            "what is github dot com built with",
+            "how was vercel.com built",
+            "how did they build linear.app",
+            "what tech stack does svelte.dev use",
+            "which framework is tailwindcss.com using",
         ] {
             let res = parse_deterministic(phrase);
             match res.map(|r| r.intent) {
@@ -13267,5 +13346,37 @@ mod power_and_session_tests {
         // a sentence that merely mentions it is not a command
         assert!(!matches!(parse_deterministic("can you type for me later today")
             .map(|r| r.intent), Some(ParsedIntent::StartDictation)));
+    }
+}
+
+#[cfg(test)]
+mod type_for_me_tests {
+    use super::*;
+
+    fn intent(t: &str) -> Option<ParsedIntent> {
+        parse_deterministic(t).map(|p| p.intent)
+    }
+
+    #[test]
+    fn type_for_me_starts_dictation_however_politely_it_is_said() {
+        for t in [
+            "type for me",
+            "Nexus, type for me.",
+            "type for me please",
+            "Can you type for me?",
+            "hey nexus could you type for me now",
+            "start typing for me",
+            "please start typing",
+        ] {
+            assert!(matches!(intent(t), Some(ParsedIntent::StartDictation)), "{t}: {:?}", intent(t));
+        }
+        assert!(matches!(intent("stop typing please"), Some(ParsedIntent::StopDictation)));
+    }
+
+    #[test]
+    fn typing_words_and_the_writer_page_keep_working() {
+        assert!(matches!(intent("type hello there"), Some(ParsedIntent::NluResult { ref intent, .. }) if intent == "type_text"));
+        assert!(matches!(intent("ghostwriter"), Some(ParsedIntent::EnterGhostwriter { .. })));
+        assert!(matches!(intent("take a letter"), Some(ParsedIntent::EnterGhostwriter { .. })));
     }
 }

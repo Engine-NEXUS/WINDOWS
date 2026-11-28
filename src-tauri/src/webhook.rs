@@ -207,7 +207,10 @@ fn handle_conn(
             respond(&mut stream, 401, r#"{"error":"unauthorized"}"#);
             return None;
         }
-        let line = crate::agent_monitor::handle_approval(&req.query, &req.body);
+        // the agent stops its hook when the question is answered in the agent itself: the closed connection clears the card
+        let probe = stream.try_clone().ok();
+        let alive = move || probe.as_ref().is_none_or(|p| !crate::agent_monitor::peer_closed(p));
+        let line = crate::agent_monitor::handle_approval(&req.query, &req.body, &alive);
         respond(&mut stream, 200, &line);
         return None;
     }
@@ -215,11 +218,27 @@ fn handle_conn(
         // An agent's Stop hook says "claude stopped". Its own token (never the /trigger one), a body of two
         // words, and nothing that can run a command: see agent_hooks.
         let ok = req.method == "POST" && bearer_ok(&req.auth, agent_token);
+        if !ok && crate::agent_monitor::query_value(&req.query, "event") == Some("pretool") {
+            // the hook script prints this reply to the agent: keep it a plain {} (the status is still 401)
+            respond(&mut stream, 401, "{}");
+            return None;
+        }
         if ok {
             // the agent monitor (island, screen hold) sees every event, including the ones only it uses
             crate::agent_monitor::ingest(&req.query, &req.body);
             if crate::agent_monitor::is_monitor_only(&req.query) {
-                respond(&mut stream, 200, r#"{"ok":true}"#);
+                // A "pretool" hook prints this reply as its own answer to the agent. While the battery guard has a stop
+                // order, Claude Code's hook gets the order (stop, with the reason); otherwise the neutral reply.
+                let reply = if crate::agent_monitor::query_value(&req.query, "event") == Some("pretool") {
+                    crate::battery_guard::stop_reply_for(
+                        crate::agent_monitor::query_value(&req.query, "agent").unwrap_or(""),
+                        crate::agent_hooks::now_ms(),
+                    )
+                } else {
+                    None
+                };
+                let neutral = if crate::agent_monitor::query_value(&req.query, "event") == Some("pretool") { "{}" } else { r#"{"ok":true}"# };
+                respond(&mut stream, 200, reply.as_deref().unwrap_or(neutral));
                 return None;
             }
         }
@@ -419,6 +438,85 @@ mod agent_event_http_tests {
             "POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {token}\r\nContent-Length: {}\r\n\r\n{body}",
             body.len()
         )
+    }
+
+    /// A real permission request over a real socket, the way the agent hook sends it.
+    fn approval_conn(session: &str) -> (std::thread::JoinHandle<Option<String>>, std::net::TcpStream) {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            handle_conn(stream, "trigger-token", "agent-token", |_| {})
+        });
+        let mut c = std::net::TcpStream::connect(addr).unwrap();
+        let body = format!(r#"{{"session_id":"{session}","tool_name":"Bash","tool_input":{{"command":"ls"}}}}"#);
+        c.write_all(post("/agent-approval?agent=claude", "agent-token", &body).as_bytes()).unwrap();
+        (server, c)
+    }
+
+    fn pending_for(session: &str) -> Option<u64> {
+        crate::agent_monitor::snapshot_now().approvals.iter().find(|a| a.agent == "claude" && a.summary == "ls" && crate::agent_monitor::approval_session_is(a.id, session)).map(|a| a.id)
+    }
+
+    fn wait_pending(session: &str) -> u64 {
+        for _ in 0..200 {
+            if let Some(id) = pending_for(session) {
+                return id;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("the request never reached the bar");
+    }
+
+    #[test]
+    fn a_card_goes_when_the_agent_hangs_up_its_hook_and_the_agent_is_told_nothing() {
+        let (server, client) = approval_conn("hangup-1");
+        let id = wait_pending("hangup-1");
+        let t0 = std::time::Instant::now();
+        drop(client); // the agent was answered in its own terminal and stopped its hook
+        assert_eq!(server.join().unwrap(), None);
+        assert!(t0.elapsed() < std::time::Duration::from_secs(3), "gone at once, not after the 108 s wait");
+        assert!(!crate::agent_monitor::snapshot_now().approvals.iter().any(|a| a.id == id), "the card left the bar");
+    }
+
+    #[test]
+    fn a_click_on_the_bar_still_reaches_the_agent_through_the_same_door() {
+        let (server, mut client) = approval_conn("click-1");
+        let id = wait_pending("click-1");
+        assert!(crate::agent_monitor::agent_approval_decide(id, "allow".into()));
+        let mut out = String::new();
+        client.read_to_string(&mut out).unwrap();
+        server.join().unwrap();
+        assert!(out.contains("200") && out.contains("allow"), "{out}");
+    }
+
+    /// The battery guard's stop order travels through the same door as every tool-call hook: while it is active the
+    /// answer to Claude Code's "pretool" hook is the stop order (the script prints it), otherwise a neutral `{}`.
+    #[test]
+    fn the_pretool_hook_is_answered_with_the_battery_stop_order_only_while_one_is_active() {
+        crate::battery_guard::clear_stop_order();
+        let ask = |agent: &str| call(post(&format!("/agent-event?agent={agent}&event=pretool"), "agent-token", r#"{"tool_name":"Bash","session_id":"s1"}"#));
+        let (code, body) = ask("claude");
+        assert_eq!((code, body.trim()), (200, "{}"), "no order: a neutral answer the agent ignores");
+        crate::battery_guard::set_stop_order("The battery is at 5 percent and the laptop is about to power off.", crate::agent_hooks::now_ms());
+        let (code, body) = ask("claude");
+        assert_eq!(code, 200);
+        let v: serde_json::Value = serde_json::from_str(body.trim()).expect("the answer is JSON");
+        assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "deny");
+        assert!(v["hookSpecificOutput"]["permissionDecisionReason"].as_str().unwrap().contains("5 percent"), "the agent is told why");
+        assert!(v.get("continue").is_none(), "the first answers only tell the agent; the hard stop comes 15 seconds later");
+        let (_, other) = ask("cursor");
+        assert_eq!(other.trim(), "{}", "an agent whose stop is not verified is never answered with it");
+        // a posttool event, with the order active, is still a plain acknowledgement
+        let (_, post_body) = call(post("/agent-event?agent=claude&event=posttool", "agent-token", "{}"));
+        assert_eq!(post_body.trim(), r#"{"ok":true}"#);
+        // a wrong token never sees the order
+        let (code, denied) = call(post("/agent-event?agent=claude&event=pretool", "trigger-token", "{}"));
+        assert_eq!(code, 401);
+        assert_eq!(denied.trim(), "{}", "an unauthorised tool-call hook gets a plain empty object, never an error body or the order");
+        crate::battery_guard::clear_stop_order();
+        let (_, after) = ask("claude");
+        assert_eq!(after.trim(), "{}", "cleared: neutral again");
     }
 
     #[test]
