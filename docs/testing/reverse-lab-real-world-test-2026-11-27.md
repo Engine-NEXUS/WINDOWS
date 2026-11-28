@@ -75,6 +75,30 @@ Weak / open: severity is context-blind (legit tools show "high"); no real shippe
 Independent figures so far, all with the code frozen when scored: fresh set 1 = **F1 0.889 / 96.4 %**, fresh set 2 = **F1 0.94 / 96 %**.
 
 ## Still not done, and why
-- **A real language model.** The Groq key was supplied to your environment settings but it is **not visible to this session** (no environment variable, no stored network secret on the "Default" environment; a call with a placeholder key just returns `Invalid API Key`). Environment changes only apply to sessions started afterwards, so the quickest route is to start a new session; the real-LLM measurement is already scripted (`05-local-claude-prompt.md` step 3) and I will run it as soon as a key reaches the session.
+- **A real language model.** (Resolved below, round 3.) The Groq key was supplied to your environment settings but it is **not visible to this session** (no environment variable, no stored network secret on the "Default" environment; a call with a placeholder key just returns `Invalid API Key`). Environment changes only apply to sessions started afterwards, so the quickest route is to start a new session; the real-LLM measurement is already scripted (`05-local-claude-prompt.md` step 3) and I will run it as soon as a key reaches the session.
 - **Windows live.** No computer of yours is attached to this session (`list_computer_folders` returns nothing), so the voice flow, foreground-app resolution, Downloads lookup and the sidebar can only be tested on your laptop with `05-local-claude-prompt.md`.
 - **Real malware.** I did not fetch live malware from the internet: it is risky to handle here and unnecessary for the claim being tested. For a safe check, run `nexus reverse analyse` on samples inside a VM; I can extend the harness for a labelled sample folder you provide.
+
+---
+
+# Round 3 (2026-11-28): a real language model
+
+Model: Groq `openai/gpt-oss-120b`, the same prompts and the same validator the app uses. 29 real programs / archives (PuTTY, 7-Zip, Notepad++, ProcDump, PsExec, Autoruns, Process Explorer, Hyper, FreeTube `app.asar`, a UPX-packed PuTTY, libcurl, ffmpeg, .NET DLL, ...), 2 answers each = 58 explanations.
+
+**What the real model exposed that 1,893 synthetic bad claims did not:** it cites the *imports a rule fired on* (they are listed on the rule line) instead of the rule's own ID, so the validator first dropped **every** true claim (0 of 11 kept on PuTTY). Fixed: evidence a matching rule fired on now counts as citing that rule. The synthetic safety set was re-run afterwards: still 1,893 / 1,893 unsupported claims dropped, 945 / 946 good claims kept.
+
+| | Result |
+|---|---|
+| Claims proposed by the model | 473 (about 8 per answer) |
+| Kept | 308 (65 %) |
+| Dropped | 176 (37 %, incl. 8 summary sentences) |
+| Kept claims that are false | **0 confirmed** |
+| Automated audit (every API/DLL named by a kept claim re-checked against pefile) | 5 flags, all **false alarms**: "WinHTTP" is a DLL (imported in all three files), "JavaScript" is a generic word, and `SeDebugPrivilege` is present as a UTF-16 string alongside the imported `AdjustTokenPrivileges` |
+| 30 more kept claims read by eye against the file facts | 28 correct; 2 technically rule-derived but misleading ("libcurl.dll is a graphical program": a DLL with the GUI subsystem flag). Rule fixed: "graphical/console program" now applies only to non-DLLs. |
+| Answers that were not valid JSON | 2 of 58 (the app then falls back to the rule-based explanation) |
+| Answers with nothing kept | 3 of 58 |
+
+Reading the numbers honestly:
+- The validator is **conservative by design**. Most dropped claims were actually true but loosely worded or loosely cited ("resolves APIs at runtime", "reads registry keys"), so the drop rate is **not** the model's hallucination rate. About a third of a good model's statements are lost; that is the price of "nothing unsupported is ever shown".
+- This is one model, 29 files, a human check of 42 kept claims: strong evidence that no false claim gets through on ordinary software, not proof. A weaker or different model, or a hostile file whose strings try to steer the model, are not covered beyond the synthetic injection cases.
+- Re-run: `python scripts/reverse_live/real_llm.py <files...> --runs 2` (needs a Groq key; `GROQ_API_KEY` or a proxy-injected credential).

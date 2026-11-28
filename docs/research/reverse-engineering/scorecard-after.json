@@ -40,7 +40,7 @@
       "label": "Evidence-bound explanation",
       "weight": 10,
       "stars": 5,
-      "note": "1893/1893 unsupported claims dropped over 480 mock-LLM outputs, 0 kept without a valid citation; 99.9% of well-supported claims survive; adversarial outputs are synthetic - a real model's mistakes may differ"
+      "note": "1893/1893 unsupported claims dropped over 480 mock-LLM outputs, 0 kept without a valid citation; 99.9% of well-supported claims survive; real model (openai/gpt-oss-120b (Groq)): 473 claims proposed over 29 real files, 308 kept, 176 dropped, 0 confirmed-false kept"
     },
     {
       "key": "r7",

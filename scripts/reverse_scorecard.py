@@ -144,7 +144,12 @@ def score_r6(d):
         if keep < 0.8:
             st = min(st, 3)  # a validator that deletes everything is safe but useless
             note += " (low: capped at 3)"
-    note += "; adversarial outputs are synthetic - a real model's mistakes may differ"
+    rl = d.get("real_llm")
+    if rl:
+        note += (f"; real model ({rl['model']}): {rl['proposed']} claims proposed over {rl['files']} real files, {rl['kept']} kept, "
+                 f"{rl['dropped']} dropped, {rl['confirmed_false_kept']} confirmed-false kept")
+    else:
+        note += "; adversarial outputs are synthetic - a real model's mistakes may differ"
     return st, note
 
 
