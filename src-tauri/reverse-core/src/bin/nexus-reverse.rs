@@ -139,6 +139,45 @@ fn cmd_openapi(path: &str) -> i32 {
     }
 }
 
+/// Prints the exact system + user prompt the app would send to the model for this file.
+fn cmd_prompt(path: &str) -> i32 {
+    match nexus_reverse::analyze::analyze_path(Path::new(path)) {
+        Ok(a) => {
+            let summary = explain::evidence_summary(&a, explain::SUMMARY_CAP);
+            println!("{}", serde_json::json!({"system": explain::system_prompt(), "user": explain::user_prompt(&summary), "summary_chars": summary.len()}));
+            0
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            2
+        }
+    }
+}
+
+/// Runs a raw model answer through the same validator the app uses and prints what survived and what was dropped.
+fn cmd_validate(path: &str, raw_path: &str) -> i32 {
+    let raw = std::fs::read_to_string(raw_path).unwrap_or_default();
+    match nexus_reverse::analyze::analyze_path(Path::new(path)) {
+        Ok(a) => {
+            let e = explain::validate(&raw, &a);
+            let kept: Vec<serde_json::Value> = e
+                .claims
+                .iter()
+                .map(|c| {
+                    let cited: Vec<String> = c.evidence.iter().filter_map(|id| a.evidence.get(id)).map(|x| format!("{}:{}", x.id, x.value)).collect();
+                    serde_json::json!({"text": c.text, "evidence": c.evidence, "cited": cited})
+                })
+                .collect();
+            println!("{}", serde_json::json!({"source": e.source, "summary": e.summary, "kept": kept, "dropped": e.dropped}));
+            0
+        }
+        Err(err) => {
+            eprintln!("{err}");
+            2
+        }
+    }
+}
+
 fn cmd_har(path: &str) -> i32 {
     match std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| nexus_reverse::har::analyze_har(&b)) {
         Ok(r) => {
@@ -905,6 +944,8 @@ fn main() {
         ),
         Some("rules") if args.iter().any(|a| a == "--selftest") => cmd_rules_selftest(),
         Some("har") if args.len() >= 2 => cmd_har(&args[1]),
+        Some("prompt") if args.len() >= 2 => cmd_prompt(&args[1]),
+        Some("validate") if args.len() >= 3 => cmd_validate(&args[1], &args[2]),
         Some("report") if args.len() >= 2 => cmd_report(&args[1]),
         Some("openapi") if args.len() >= 2 => cmd_openapi(&args[1]),
         Some("explain-eval") if args.len() >= 2 => cmd_explain_eval(&args[1], opt("--packed").as_deref()),

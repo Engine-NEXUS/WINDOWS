@@ -254,13 +254,22 @@ fn expand_ids(a: &Analysis, ids: &[String]) -> Vec<String> {
     out
 }
 
-fn rule_namespaces_cited(a: &Analysis, ids: &[String]) -> Vec<String> {
-    ids.iter()
-        .filter_map(|id| a.evidence.get(id))
-        .filter(|e| e.kind == EvKind::Rule)
-        .filter_map(|e| a.capabilities.iter().find(|h| h.name == e.value))
-        .map(|h| h.namespace.clone())
+/// Rule hits a claim effectively cites: a rule's own evidence ID, OR any evidence item that rule matched on
+/// (a model that cites the imports listed on a rule line is citing that rule's evidence).
+fn rules_cited<'a>(a: &'a Analysis, ids: &[String]) -> Vec<&'a crate::rules::RuleHit> {
+    a.capabilities
+        .iter()
+        .filter(|h| {
+            ids.iter().any(|id| {
+                h.evidence_ids.iter().any(|e| e == id)
+                    || a.evidence.get(id).map_or(false, |e| e.kind == EvKind::Rule && e.value == h.name)
+            })
+        })
         .collect()
+}
+
+fn rule_namespaces_cited(a: &Analysis, ids: &[String]) -> Vec<String> {
+    rules_cited(a, ids).into_iter().map(|h| h.namespace.clone()).collect()
 }
 
 fn cites_packer(a: &Analysis, ids: &[String]) -> bool {
@@ -425,16 +434,10 @@ fn anchor_words(a: &Analysis, ids: &[String], usable: &[String]) -> BTreeSet<Str
             add(&e.detail);
         }
     }
-    for id in ids {
-        if let Some(e) = a.evidence.get(id) {
-            if e.kind == EvKind::Rule {
-                if let Some(h) = a.capabilities.iter().find(|h| h.name == e.value) {
-                    add(&h.name);
-                    add(&h.description);
-                    add(&h.namespace.replace(['/', '-'], " "));
-                }
-            }
-        }
+    for h in rules_cited(a, ids) {
+        add(&h.name);
+        add(&h.description);
+        add(&h.namespace.replace(['/', '-'], " "));
     }
     out
 }
