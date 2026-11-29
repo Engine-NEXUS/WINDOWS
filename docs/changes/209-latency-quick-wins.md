@@ -35,3 +35,8 @@ None empty or cut off. `qwen/qwen3-32b` returned 404 (model no longer offered); 
 
 ## Verify
 Pure logic was compiled and tested in isolated crates (the full Tauri crate cannot build on Linux): network plan and stale-answer timing (12 tests incl. 2 new), router request body / timeouts / warm-up spacing (4 new), alert pre-render bookkeeping (3 new), mailwatch pass scheduling (2 new). The rest (orchestrator, proactive policy engine tests, wake hook, TTS) is checked by CI (`rust-check-windows`). Not measured live: end-to-end alert latency and warm-up gain on a real Windows install.
+
+## Merged with `test/pending-work-2026-11-30` (changes 202-205)
+That branch adds streamed answers (`streamAnswers`, off by default), Edge audio that plays as it arrives (on by default), a chosen-voice setting with Edge fallback, the Settings-save key-deletion fix, WeSpeaker Voice Lock, interruption counters and the administrator ceremony (face side not built). Its own live runs measured first sound 1174 ms -> 712 ms median with both streaming settings on.
+Integration made here: the streamed spoken lane uses the same body as the batch lane (low reasoning effort on Groq gpt-oss, 300 tokens; `router::stream_body`, tested), and the answer streamer uses `router::shared_client()` (warmed on wake) instead of a new client per turn. One textual conflict (`router.rs` test module); both sets of tests kept.
+Still open from that branch's own notes: the stock acknowledgement ("Working on it sir", about 1.9 s) plays before the answer and the answer waits for it; suppressing it once answer text is arriving is not built.
