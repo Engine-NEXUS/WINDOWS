@@ -22,12 +22,46 @@ const DEFAULTS: IslandSettings = {
   agentIslandScale: SCALE_DEFAULT,
 };
 
+interface AgentRow {
+  name: string;
+  label: string;
+  link: "reporting" | "waiting_for_first_event" | "not_connected" | "observe_only";
+  note: string;
+}
+
+const LINK_TEXT: Record<AgentRow["link"], string> = {
+  reporting: "Reporting",
+  waiting_for_first_event: "Connected, waiting",
+  not_connected: "Not connected",
+  observe_only: "Watched only",
+};
+
 /** Command Hub card for the Agent Island: logos of running coding agents at the top of the screen, hover for
  *  tracking, Allow / Deny cards, and the screen kept awake while they work. Saves each change at once through
  *  `settings_patch` (only the changed key), so it never overwrites other settings. */
 export function AgentIslandSection() {
   const [s, setS] = useState<IslandSettings>(DEFAULTS);
   const [err, setErr] = useState<string | null>(null);
+  const [agents, setAgents] = useState<AgentRow[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    invoke<AgentRow[]>("agent_connect_status").then(setAgents).catch(() => {});
+    const t = window.setInterval(() => invoke<AgentRow[]>("agent_connect_status").then(setAgents).catch(() => {}), 5000);
+    return () => window.clearInterval(t);
+  }, []);
+
+  const connectNow = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      setAgents(await invoke<AgentRow[]>("agent_connect_now"));
+    } catch (e) {
+      setErr(`Could not connect the agents: ${String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   useEffect(() => {
     invoke<Partial<IslandSettings>>("get_settings")
@@ -67,6 +101,23 @@ export function AgentIslandSection() {
         </div>
         <input type="checkbox" checked={s.agentAutoHook} onChange={(e) => save("agentAutoHook", e.target.checked)} />
       </label>
+      <div className="setting-row" data-testid="agent-connections">
+        <div>
+          <div className="setting-label">Agents found on this laptop</div>
+          {agents.length === 0 ? (
+            <div className="setting-desc">None found yet. Install one and press Connect now, or wait: NEXUS checks again every half hour.</div>
+          ) : (
+            agents.map((a) => (
+              <div className="setting-desc" key={a.name}>
+                <strong>{a.label}</strong> · {LINK_TEXT[a.link]} — {a.note}
+              </div>
+            ))
+          )}
+        </div>
+        <button type="button" disabled={busy} onClick={connectNow}>
+          {busy ? "Connecting…" : "Connect now"}
+        </button>
+      </div>
       <label className="setting-row">
         <div>
           <div className="setting-label">Show running agents</div>

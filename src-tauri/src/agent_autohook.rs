@@ -38,8 +38,17 @@ fn enabled(dir: &Path) -> bool {
 
 /// One scan. Returns the agents hooked up by this call.
 pub fn scan_and_hook<R: Runtime>(app: &AppHandle<R>) -> Vec<Agent> {
+    scan(app, false)
+}
+
+/// A scan the user asked for: runs even when the automatic scan is switched off.
+pub fn scan_and_hook_forced<R: Runtime>(app: &AppHandle<R>) -> Vec<Agent> {
+    scan(app, true)
+}
+
+fn scan<R: Runtime>(app: &AppHandle<R>, forced: bool) -> Vec<Agent> {
     let Ok(dir) = app.path().app_data_dir() else { return Vec::new() };
-    if !enabled(&dir) {
+    if !forced && !enabled(&dir) {
         return Vec::new();
     }
     let todo = missing(&agent_hooks::agents_present(), |a| agent_hooks::config_path(a).map_or(true, |c| agent_hooks::is_installed(a, &c)));
@@ -72,12 +81,41 @@ pub fn scan_and_hook<R: Runtime>(app: &AppHandle<R>) -> Vec<Agent> {
     done
 }
 
+/// One row per coding agent found on this laptop: connected or not, and whether it has reported yet.
+pub fn status_rows() -> Vec<crate::agent_link::Row> {
+    crate::agent_link::rows(
+        &agent_hooks::agents_present(),
+        |a| agent_hooks::config_path(a).map_or(false, |c| agent_hooks::is_installed(a, &c)),
+        |a| agent_hooks::any_event_since(a, 0),
+    )
+}
+
+/// "Connect now" in the Command Hub: scan at once (the same scan the timer runs, whatever `agentAutoHook` says,
+/// because the user asked) and return the fresh status.
+#[tauri::command]
+pub async fn agent_connect_now<R: Runtime>(app: AppHandle<R>) -> Result<Vec<crate::agent_link::Row>, String> {
+    let app2 = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        scan_and_hook_forced(&app2);
+        status_rows()
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// The Command Hub list.
+#[tauri::command]
+pub fn agent_connect_status() -> Vec<crate::agent_link::Row> {
+    status_rows()
+}
+
 pub fn start<R: Runtime>(app: AppHandle<R>) {
     let _ = std::thread::Builder::new().name("agent-autohook".into()).spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(FIRST_SCAN_DELAY_SECS));
         loop {
             let done = scan_and_hook(&app);
-            if let Some(text) = notice(&done) {
+            let summary = if done.is_empty() { None } else { crate::agent_link::first_run_summary(&status_rows()) };
+            if let Some(text) = summary.or_else(|| notice(&done)) {
                 crate::proactive_policy::submit(&app, format!("agent_autohook_{}", agent_hooks::now_ms()), text, crate::google::types::AlertUrgency::Medium);
             }
             std::thread::sleep(std::time::Duration::from_secs(RESCAN_SECS));
