@@ -181,6 +181,12 @@
   --stage-white-60: rgba(255, 255, 255, 0.6);
   --stage-black-20: rgba(0, 0, 0, 0.2);
   --stage-black-35: rgba(0, 0, 0, 0.35);
+  --stage-black-45: rgba(0, 0, 0, 0.45);
+  /* Administrator check panel (stage/admin-ceremony.css): tick off / lit, glyph, pass, fail. Same in both themes. */
+  --stage-admin-tick:    #3a3a3a;
+  --stage-admin-lit:     #c9c9c9;
+  --stage-admin-ok:      #86e89a;
+  --stage-admin-fail:    #7a7a7a;
   --stage-code-bg:       #0d0e12;
   --stage-linenum:       #4b5160;
   --stage-syn-kw:        #c792ea;
