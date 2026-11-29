@@ -1,0 +1,155 @@
+{
+  "owner_clips": 819,
+  "other_people": 2000,
+  "models": [
+    {
+      "model": "3dspeaker_speech_campplus_sv_en_voxceleb_16k",
+      "size_mb": 28.2,
+      "dim": 512,
+      "pooled_eer": 0.07524091778202677,
+      "eer_threshold": 0.26,
+      "frr_at_far_1pct": 0.17208413001912046,
+      "threshold_far_1pct": 0.37105220556259155,
+      "frr_at_far_0_1pct": 0.34847036328871894,
+      "threshold_far_0_1pct": 0.46416985988616943,
+      "median_owner": 0.5191141366958618,
+      "median_other": 0.11076779663562775,
+      "median_ms_per_clip": 51.192200000514276,
+      "sessions": [
+        {
+          "session": "owner-2026-09-22",
+          "eer": 0.11970445344129554
+        },
+        {
+          "session": "owner-2026-09-23",
+          "eer": 0.05598982188295165
+        },
+        {
+          "session": "owner-2026-09-24",
+          "eer": 0.0670599455040872
+        },
+        {
+          "session": "owner-2026-09-25",
+          "eer": 0.0652180916976456
+        },
+        {
+          "session": "owner-2026-09-26",
+          "eer": 0.10161349693251534
+        },
+        {
+          "session": "owner-2026-10-01",
+          "eer": 0.05728586497890295
+        }
+      ],
+      "metadata": {
+        "framework": "3d-speaker",
+        "language": "English",
+        "url": "https://www.modelscope.cn/models/iic/speech_campplus_sv_en_voxceleb_16k/summary",
+        "comment": "This model is from iic/speech_campplus_sv_en_voxceleb_16k",
+        "feature_normalize_type": "global-mean",
+        "sample_rate": "16000",
+        "output_dim": "512",
+        "normalize_samples": "1"
+      }
+    },
+    {
+      "model": "3dspeaker_speech_eres2net_sv_en_voxceleb_16k",
+      "size_mb": 25.3,
+      "dim": 192,
+      "pooled_eer": 0.07908612173358828,
+      "eer_threshold": 0.2450000000000001,
+      "frr_at_far_1pct": 0.17160611854684513,
+      "threshold_far_1pct": 0.34231576323509216,
+      "frr_at_far_0_1pct": 0.32098470363288717,
+      "threshold_far_0_1pct": 0.4302929639816284,
+      "median_owner": 0.5053602457046509,
+      "median_other": 0.10909733176231384,
+      "median_ms_per_clip": 130.55719999829307,
+      "sessions": [
+        {
+          "session": "owner-2026-09-22",
+          "eer": 0.09684514170040487
+        },
+        {
+          "session": "owner-2026-09-23",
+          "eer": 0.06330661577608143
+        },
+        {
+          "session": "owner-2026-09-24",
+          "eer": 0.0654475476839237
+        },
+        {
+          "session": "owner-2026-09-25",
+          "eer": 0.06322893432465923
+        },
+        {
+          "session": "owner-2026-09-26",
+          "eer": 0.1294340490797546
+        },
+        {
+          "session": "owner-2026-10-01",
+          "eer": 0.05658263009845288
+        }
+      ],
+      "metadata": {
+        "framework": "3d-speaker",
+        "language": "English",
+        "url": "https://www.modelscope.cn/models/iic/speech_eres2net_sv_en_voxceleb_16k/summary",
+        "comment": "This model is from iic/speech_eres2net_sv_en_voxceleb_16k",
+        "feature_normalize_type": "global-mean",
+        "sample_rate": "16000",
+        "output_dim": "192",
+        "normalize_samples": "1"
+      }
+    },
+    {
+      "model": "wespeaker_en_voxceleb_resnet34",
+      "size_mb": 25.3,
+      "dim": 256,
+      "pooled_eer": 0.0687918260038241,
+      "eer_threshold": 0.33499999999999996,
+      "frr_at_far_1pct": 0.16539196940726578,
+      "threshold_far_1pct": 0.520844578742981,
+      "frr_at_far_0_1pct": 0.505736137667304,
+      "threshold_far_0_1pct": 0.7156354188919067,
+      "median_owner": 0.7127299308776855,
+      "median_other": 0.13782009482383728,
+      "median_ms_per_clip": 94.3308000023535,
+      "sessions": [
+        {
+          "session": "owner-2026-09-22",
+          "eer": 0.08752226720647774
+        },
+        {
+          "session": "owner-2026-09-23",
+          "eer": 0.05876208651399491
+        },
+        {
+          "session": "owner-2026-09-24",
+          "eer": 0.061653950953678475
+        },
+        {
+          "session": "owner-2026-09-25",
+          "eer": 0.05476146220570012
+        },
+        {
+          "session": "owner-2026-09-26",
+          "eer": 0.0920122699386503
+        },
+        {
+          "session": "owner-2026-10-01",
+          "eer": 0.061692334739803095
+        }
+      ],
+      "metadata": {
+        "framework": "wespeaker",
+        "language": "English",
+        "url": "https://wespeaker-1256283475.cos.ap-shanghai.myqcloud.com/models/voxceleb/voxceleb_resnet34.onnx",
+        "comment": "no comment",
+        "sample_rate": "16000",
+        "output_dim": "256",
+        "normalize_samples": "0"
+      }
+    }
+  ]
+}

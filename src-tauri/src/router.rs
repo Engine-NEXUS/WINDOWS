@@ -236,6 +236,254 @@ async fn cascade(
     None
 }
 
+// ─── Streaming (docs/features/195 phase C1) ─────────────────────────────
+
+/// An answer that was streamed to the caller clause by clause.
+#[derive(Debug, Clone)]
+pub struct StreamedAnswer {
+    /// Everything the model wrote (raw, before markdown cleaning) — for memory and the transcript.
+    pub text: String,
+    /// The clauses that were handed to speech, in order.
+    pub clauses: Vec<String>,
+    pub provider: Provider,
+    pub model: String,
+    /// Time from the request to the first clause.
+    pub first_clause_ms: u64,
+    /// The stream broke after some clauses were sent; `text` is what arrived.
+    pub truncated: bool,
+}
+
+/// How a single provider stream ended.
+enum StreamEnd {
+    /// Finished normally.
+    Done,
+    /// Failed. If any clause had already been sent, the cascade must not try another provider (the user is
+    /// already hearing this answer).
+    Failed(String),
+    /// The caller stopped listening (barge-in, cancel).
+    Stopped,
+}
+
+/// Longest wait for the first clause before giving up on a provider (the caller then falls back to the
+/// non-streamed path, which has its own budget).
+const FIRST_CLAUSE_TIMEOUT: Duration = Duration::from_secs(8);
+/// Longest silence between two body chunks once the stream is running.
+const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Stream a spoken answer: every complete clause is sent on `clauses` the moment it is ready. Returns `None`
+/// when no provider produced a single clause (nothing was spoken; the caller uses the normal path).
+/// `stop` is checked between chunks; a closed `clauses` receiver also stops the stream.
+pub async fn stream_question(
+    transcript: &str,
+    dialog_context: Option<&serde_json::Value>,
+    keys: &ProviderKeys,
+    client: &reqwest::Client,
+    clauses: tokio::sync::mpsc::UnboundedSender<String>,
+    stop: &std::sync::atomic::AtomicBool,
+) -> Option<StreamedAnswer> {
+    let prompt = build_prompt(transcript, dialog_context);
+    let start = std::time::Instant::now();
+    let mut attempts: Vec<(Provider, &'static str)> = Vec::new();
+    if !keys.groq.is_empty() {
+        attempts.extend(GROQ_MODELS.iter().map(|m| (Provider::Groq, *m)));
+    }
+    if !keys.gemini.is_empty() {
+        attempts.push((Provider::Gemini, GEMINI_MODEL));
+    }
+    if !keys.cerebras.is_empty() {
+        attempts.push((Provider::Cerebras, CEREBRAS_MODEL));
+    }
+    for (provider, model) in attempts {
+        if stop.load(std::sync::atomic::Ordering::SeqCst) {
+            return None;
+        }
+        let key = match provider {
+            Provider::Groq => &keys.groq,
+            Provider::Gemini => &keys.gemini,
+            _ => &keys.cerebras,
+        };
+        let mut run = StreamRun { sent: Vec::new(), raw: String::new(), first_at: None, clauses: &clauses };
+        let end = stream_provider(provider, model, SYSTEM_PROMPT, SPOKEN_MAX_TOKENS, &prompt, key, client, stop, &mut run).await;
+        let first_clause_ms = run.first_at.map(|t| t.duration_since(start).as_millis() as u64).unwrap_or(0);
+        match end {
+            StreamEnd::Done if !run.sent.is_empty() => {
+                tracing::info!(
+                    "9router: streamed via {} {} ({} clauses, first after {}ms)",
+                    provider.name(),
+                    model,
+                    run.sent.len(),
+                    first_clause_ms
+                );
+                return Some(StreamedAnswer {
+                    text: run.raw.trim().to_string(),
+                    clauses: run.sent,
+                    provider,
+                    model: model.to_string(),
+                    first_clause_ms,
+                    truncated: false,
+                });
+            }
+            StreamEnd::Done => tracing::warn!("9router: {} {} streamed nothing speakable", provider.name(), model),
+            StreamEnd::Failed(e) if !run.sent.is_empty() => {
+                tracing::warn!("9router: {} stream broke after {} clauses: {e}", provider.name(), run.sent.len());
+                return Some(StreamedAnswer {
+                    text: run.raw.trim().to_string(),
+                    clauses: run.sent,
+                    provider,
+                    model: model.to_string(),
+                    first_clause_ms,
+                    truncated: true,
+                });
+            }
+            StreamEnd::Failed(e) => tracing::warn!("9router: {} {} stream failed: {e}", provider.name(), model),
+            StreamEnd::Stopped => {
+                return (!run.sent.is_empty()).then(|| StreamedAnswer {
+                    text: run.raw.trim().to_string(),
+                    clauses: run.sent,
+                    provider,
+                    model: model.to_string(),
+                    first_clause_ms,
+                    truncated: true,
+                });
+            }
+        }
+    }
+    None
+}
+
+/// What one provider stream has produced so far.
+struct StreamRun<'a> {
+    sent: Vec<String>,
+    raw: String,
+    first_at: Option<std::time::Instant>,
+    clauses: &'a tokio::sync::mpsc::UnboundedSender<String>,
+}
+
+impl StreamRun<'_> {
+    /// Hand a clause to speech. `false` when nobody is listening any more.
+    fn send(&mut self, clause: String) -> bool {
+        if self.first_at.is_none() {
+            self.first_at = Some(std::time::Instant::now());
+        }
+        let ok = self.clauses.send(clause.clone()).is_ok();
+        self.sent.push(clause);
+        ok
+    }
+}
+
+/// The JSON body of a streamed chat-completions call: the batch body (spoken lane) with `stream` on. Pure.
+pub fn stream_body(url: &str, model: &str, system: &str, max_tokens: u32, prompt: &str) -> serde_json::Value {
+    let mut body = chat_body(url, model, system, max_tokens, prompt, true);
+    body["stream"] = serde_json::Value::Bool(true);
+    body
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn stream_provider(
+    provider: Provider,
+    model: &str,
+    system: &str,
+    max_tokens: u32,
+    prompt: &str,
+    api_key: &str,
+    client: &reqwest::Client,
+    stop: &std::sync::atomic::AtomicBool,
+    run: &mut StreamRun<'_>,
+) -> StreamEnd {
+    let request = match provider {
+        Provider::Gemini => client
+            .post(format!(
+                "https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse&key={api_key}"
+            ))
+            .header("Content-Type", "application/json")
+            .json(&serde_json::json!({
+                "contents": [{ "role": "user", "parts": [{ "text": format!("{system}\n\n{prompt}") }] }],
+                "generationConfig": { "maxOutputTokens": max_tokens + 200, "temperature": 0.3 },
+            })),
+        _ => {
+            let url = if provider == Provider::Groq { GROQ_URL } else { CEREBRAS_URL };
+            // the same body as the batch call (so the spoken lane also asks Groq's gpt-oss models for low reasoning),
+            // plus `stream`
+            let body = stream_body(url, model, system, max_tokens, prompt);
+            client
+                .post(url)
+                .header("Authorization", format!("Bearer {api_key}"))
+                .header("Content-Type", "application/json")
+                .json(&body)
+        }
+    };
+    crate::usage_counter::bump("llm");
+    let resp = match tokio::time::timeout(FIRST_CLAUSE_TIMEOUT, request.send()).await {
+        Err(_) => return StreamEnd::Failed("no response in time".into()),
+        Ok(Err(e)) => return StreamEnd::Failed(format!("request failed: {e}")),
+        Ok(Ok(r)) => r,
+    };
+    consume_stream(resp, provider == Provider::Gemini, stop, run).await
+}
+
+/// Read an SSE answer body and send every complete clause. Split out from the request so tests can drive it
+/// with a local server.
+async fn consume_stream(
+    mut resp: reqwest::Response,
+    gemini: bool,
+    stop: &std::sync::atomic::AtomicBool,
+    run: &mut StreamRun<'_>,
+) -> StreamEnd {
+    use crate::clause_stream::{gemini_delta, openai_delta, ClauseSplitter, SseBuffer};
+    if !resp.status().is_success() {
+        let status = resp.status().as_u16();
+        return StreamEnd::Failed(match status {
+            429 => "rate limit hit".into(),
+            401 | 403 => "invalid API key".into(),
+            s => format!("HTTP {s}"),
+        });
+    }
+    let deadline_first = std::time::Instant::now() + FIRST_CLAUSE_TIMEOUT;
+    let mut sse = SseBuffer::default();
+    let mut splitter = ClauseSplitter::new();
+    // Bytes of a UTF-8 character split across two body chunks wait here.
+    let mut carry: Vec<u8> = Vec::new();
+    loop {
+        if stop.load(std::sync::atomic::Ordering::SeqCst) {
+            return StreamEnd::Stopped;
+        }
+        let wait = if run.sent.is_empty() {
+            deadline_first.saturating_duration_since(std::time::Instant::now())
+        } else {
+            STREAM_IDLE_TIMEOUT
+        };
+        let chunk = match tokio::time::timeout(wait, resp.chunk()).await {
+            Err(_) => return StreamEnd::Failed("stream stalled".into()),
+            Ok(Err(e)) => return StreamEnd::Failed(format!("stream error: {e}")),
+            Ok(Ok(None)) => break,
+            Ok(Ok(Some(bytes))) => bytes,
+        };
+        carry.extend_from_slice(&chunk);
+        let valid = match std::str::from_utf8(&carry) {
+            Ok(s) => s.len(),
+            Err(e) => e.valid_up_to(),
+        };
+        let text: String = String::from_utf8_lossy(&carry[..valid]).into_owned();
+        carry.drain(..valid);
+        for payload in sse.push(&text) {
+            let piece = if gemini { gemini_delta(&payload) } else { openai_delta(&payload) };
+            let Some(piece) = piece else { continue };
+            run.raw.push_str(&piece);
+            for clause in splitter.push(&piece) {
+                if !run.send(clause) {
+                    return StreamEnd::Stopped;
+                }
+            }
+        }
+    }
+    if let Some(last) = splitter.finish() {
+        if !run.send(last) {
+            return StreamEnd::Stopped;
+        }
+    }
+    StreamEnd::Done
+}
+
 // ─── Provider Calls ─────────────────────────────────────────────────────
 
 /// Call a specific provider's API. Each provider has a slightly different
@@ -988,9 +1236,121 @@ mod tests {
     }
 
     #[test]
+    fn the_streamed_spoken_lane_also_asks_for_low_reasoning_and_the_short_budget() {
+        let b = stream_body(GROQ_URL, "openai/gpt-oss-120b", "s", SPOKEN_MAX_TOKENS, "q");
+        assert_eq!(b["stream"], true);
+        assert_eq!(b["reasoning_effort"], "low");
+        assert_eq!(b["max_tokens"], SPOKEN_MAX_TOKENS);
+        assert!(stream_body(CEREBRAS_URL, CEREBRAS_MODEL, "s", SPOKEN_MAX_TOKENS, "q").get("reasoning_effort").is_none());
+    }
+
+    #[test]
     fn warm_ups_are_spaced() {
         assert!(warm_due(0, 5));
         assert!(!warm_due(1_000, 1_000 + WARM_MIN_GAP_MS - 1));
         assert!(warm_due(1_000, 1_000 + WARM_MIN_GAP_MS));
+    }
+
+    /// A local server that answers one request with an SSE body sent as the given raw pieces (one HTTP chunk
+    /// each, a short pause between them so the client sees them separately).
+    async fn sse_server(pieces: Vec<Vec<u8>>, status: &'static str) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = sock.read(&mut buf).await;
+            let head = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n"
+            );
+            sock.write_all(head.as_bytes()).await.unwrap();
+            for p in pieces {
+                let _ = sock.write_all(format!("{:x}\r\n", p.len()).as_bytes()).await;
+                let _ = sock.write_all(&p).await;
+                let _ = sock.write_all(b"\r\n").await;
+                let _ = sock.flush().await;
+                tokio::time::sleep(Duration::from_millis(30)).await;
+            }
+            let _ = sock.write_all(b"0\r\n\r\n").await;
+        });
+        format!("http://{addr}/")
+    }
+
+    fn delta(text: &str) -> String {
+        format!("data: {}\n\n", serde_json::json!({ "choices": [{ "delta": { "content": text } }] }))
+    }
+
+    async fn run_stream(url: &str, stop: &std::sync::atomic::AtomicBool) -> (StreamEnd, Vec<String>, Vec<String>, String) {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let resp = reqwest::Client::new().get(url).send().await.unwrap();
+        let (end, sent, raw) = {
+            let mut run = StreamRun { sent: Vec::new(), raw: String::new(), first_at: None, clauses: &tx };
+            let end = consume_stream(resp, false, stop, &mut run).await;
+            (end, run.sent, run.raw)
+        };
+        drop(tx);
+        let mut received = Vec::new();
+        while let Some(c) = rx.recv().await {
+            received.push(c);
+        }
+        (end, sent, received, raw)
+    }
+
+    #[tokio::test]
+    async fn a_streamed_answer_arrives_clause_by_clause_across_split_chunks() {
+        // "café" is split inside its two-byte "é", and an SSE line is split mid-JSON.
+        let body = format!(
+            "{}{}{}data: [DONE]\n\n",
+            delta("The café on the corner opens at nine, "),
+            delta("though it closes at six. "),
+            delta("Shall I add it?")
+        );
+        let bytes = body.into_bytes();
+        let cut1 = bytes.windows(2).position(|w| w == [0xC3, 0xA9]).unwrap() + 1; // between the bytes of "é"
+        let cut2 = cut1 + 40;
+        let pieces = vec![bytes[..cut1].to_vec(), bytes[cut1..cut2].to_vec(), bytes[cut2..].to_vec()];
+        let url = sse_server(pieces, "200 OK").await;
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let (end, sent, received, raw) = run_stream(&url, &stop).await;
+        assert!(matches!(end, StreamEnd::Done));
+        assert_eq!(
+            sent,
+            vec![
+                "The café on the corner opens at nine,".to_string(),
+                "though it closes at six.".to_string(),
+                "Shall I add it?".to_string(),
+            ]
+        );
+        assert_eq!(received, sent, "every clause reached the speaker in order");
+        assert!(raw.contains("café"));
+    }
+
+    #[tokio::test]
+    async fn a_closed_speaker_stops_the_stream() {
+        let pieces = vec![delta("First sentence here. ").into_bytes(), delta("Second one. ").into_bytes()];
+        let url = sse_server(pieces, "200 OK").await;
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+        drop(rx); // playback was stopped (barge-in)
+        let resp = reqwest::Client::new().get(&url).send().await.unwrap();
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let mut run = StreamRun { sent: Vec::new(), raw: String::new(), first_at: None, clauses: &tx };
+        let end = consume_stream(resp, false, &stop, &mut run).await;
+        assert!(matches!(end, StreamEnd::Stopped));
+        assert_eq!(run.sent.len(), 1, "nothing after the first refused clause");
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_turn_stops_and_an_error_status_is_a_failure() {
+        let url = sse_server(vec![delta("Hello there. ").into_bytes()], "200 OK").await;
+        let stop = std::sync::atomic::AtomicBool::new(true);
+        let (end, sent, _, _) = run_stream(&url, &stop).await;
+        assert!(matches!(end, StreamEnd::Stopped));
+        assert!(sent.is_empty());
+
+        let url = sse_server(vec![], "429 Too Many Requests").await;
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let (end, _, _, _) = run_stream(&url, &stop).await;
+        assert!(matches!(end, StreamEnd::Failed(ref e) if e == "rate limit hit"));
     }
 }

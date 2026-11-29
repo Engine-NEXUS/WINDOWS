@@ -6,6 +6,7 @@ import { stepWatchdog, INITIAL_WATCHDOG_STATE, type WatchdogState } from "../net
 import { initialGhostOrbState, stepGhostOrb, type GhostOrbState } from "../net/orbPolicy";
 import { isGhostParked } from "../net/ghostHotMic";
 import { initSpeechStage, setSpeechOrbReady } from "../audio/speechStage";
+import { isRustTtsPlaying } from "../audio/ttsPlayer";
 
 function isTauri(): boolean {
   return typeof (window as any).__TAURI_INTERNALS__ !== "undefined";
@@ -65,7 +66,7 @@ function computeStretch(tau: number, mode: number, k: number): number {
  * Continuous catenary Bézier curve dropping from the screen bezel,
  * with the Voice Orb circle nestled inside the sagging pocket.
  */
-function PebbleScoopFrame({
+export function PebbleScoopFrame({
   isShown,
   pos,
   entered,
@@ -562,6 +563,7 @@ export function OrbFrame() {
           ghostActive: s.ghostActive,
           captionActive: s.captionActive,
           ttsActive: s.ttsActive,
+          speechPending: isRustTtsPlaying(),
           awaitingInput: s.awaitingInput,
           pendingGithubCommand: !!s.pendingGithubCommand,
           loadingVisible: s.loadingVisible,

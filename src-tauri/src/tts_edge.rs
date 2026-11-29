@@ -194,6 +194,76 @@ async fn synthesize_raw(
     Ok(result)
 }
 
+/// The Edge options every call uses (voice persona prosody, word boundaries, MP3).
+fn speak_options(voice: &str) -> SpeakOptions {
+    let (base_rate, base_pitch) = crate::voice_catalog::persona_prosody(voice);
+    SpeakOptions {
+        voice: voice.to_string(),
+        rate: base_rate.to_string(),
+        volume: "+0%".to_string(),
+        pitch: base_pitch.to_string(),
+        boundary: Boundary::Word,
+        output_format: MP3_FORMAT.to_string(),
+        ..SpeakOptions::default()
+    }
+}
+
+/// Open an Edge event stream (audio chunks + word boundaries as they arrive) on the shared warm client, for
+/// `tts_edge_stream`. The caller reports the outcome with `note_stream_ok` / `note_stream_failed`.
+pub(crate) async fn open_stream(text: &str, voice: &str) -> Result<edge_tts_rust::EventStream, String> {
+    if text.trim().is_empty() {
+        return Err("Empty text".to_string());
+    }
+    let client = shared_client()?;
+    client.stream(text.to_string(), speak_options(voice)).await.map_err(|e| {
+        reset_client();
+        crate::tts_health::edge_note_fail(&e.to_string());
+        format!("edge-tts stream failed: {e}")
+    })
+}
+
+/// A streamed piece finished: keep the socket warm and tell the health breaker the cloud voice works.
+pub(crate) fn note_stream_ok() {
+    touch_client();
+    crate::tts_health::edge_note_ok();
+}
+
+/// A stream broke: the next call builds a fresh socket, and the breaker counts the failure.
+pub(crate) fn note_stream_failed() {
+    reset_client();
+    crate::tts_health::edge_note_fail("stream broke");
+}
+
+/// Live measurement helper (feature 195): time to the first audio bytes vs the whole piece, through the
+/// same shared client and options as `synthesize_raw`. Returns (first_audio_ms, full_ms, audio_chunks, bytes).
+#[cfg(test)]
+pub(crate) async fn first_audio_timing(text: &str, voice: &str) -> Result<(u64, u64, usize, usize), String> {
+    use futures_util::StreamExt;
+    let client = shared_client()?;
+    let (base_rate, base_pitch) = crate::voice_catalog::persona_prosody(voice);
+    let options = SpeakOptions {
+        voice: voice.to_string(),
+        rate: base_rate.to_string(),
+        volume: "+0%".to_string(),
+        pitch: base_pitch.to_string(),
+        boundary: Boundary::Word,
+        output_format: MP3_FORMAT.to_string(),
+        ..SpeakOptions::default()
+    };
+    let t = std::time::Instant::now();
+    let mut stream = client.stream(text.to_string(), options).await.map_err(|e| e.to_string())?;
+    let (mut first, mut chunks, mut bytes) = (None, 0, 0);
+    while let Some(ev) = stream.next().await {
+        if let edge_tts_rust::SynthesisEvent::Audio(a) = ev.map_err(|e| e.to_string())? {
+            first.get_or_insert(t.elapsed().as_millis() as u64);
+            chunks += 1;
+            bytes += a.len();
+        }
+    }
+    touch_client();
+    Ok((first.unwrap_or(0), t.elapsed().as_millis() as u64, chunks, bytes))
+}
+
 /// The app decodes MP3. edge-tts-rust 0.1.6 changed its default to WebM/Opus, so ask for MP3 explicitly.
 const MP3_FORMAT: &str = "audio-24khz-48kbitrate-mono-mp3";
 

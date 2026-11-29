@@ -392,6 +392,12 @@ pub fn parse_command(transcript: &str) -> Option<AdminCommand> {
     })
 }
 
+/// The only way to open an Administrator session: a ceremony proof that voice AND face passed together.
+pub(crate) fn open_session(_proof: &crate::admin_ceremony::BothFactors) {
+    let now = Instant::now();
+    *SESSION.lock() = Some(Session { started: now, last_action: now, export_approved: false });
+}
+
 /// Release builds still cannot open a session until live voice and face
 /// verifiers are integrated. Expired sessions are cleared on every read.
 pub fn end_session() {

@@ -696,6 +696,32 @@ pub fn restore_tts_volume() -> Result<(), String> {
     Ok(())
 }
 
+// ─── Streamed answers (docs/features/195 phase C1) ─────────────────────
+
+/// Clause channels of answers that are still being written by the model, keyed by request id. The
+/// orchestrator opens one, emits the `Result` with the first clause and `stream: true`; the frontend's
+/// `speak_text(stream=true)` takes the receiver and speaks the rest as it arrives, as ONE utterance (one
+/// engine, one volume lease, one caption timeline).
+static ANSWER_STREAMS: once_cell::sync::Lazy<
+    std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, tokio::sync::mpsc::UnboundedReceiver<String>)>>,
+> = once_cell::sync::Lazy::new(Default::default);
+
+/// An answer stream nobody picked up in this long (meeting mode, a dropped turn) is thrown away.
+const ANSWER_STREAM_TTL: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Open the clause channel for `request_id`. Clauses sent after the first one go here.
+pub fn open_answer_stream(request_id: &str) -> tokio::sync::mpsc::UnboundedSender<String> {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut map = ANSWER_STREAMS.lock().unwrap_or_else(|e| e.into_inner());
+    map.retain(|_, (at, _)| at.elapsed() < ANSWER_STREAM_TTL);
+    map.insert(request_id.to_string(), (std::time::Instant::now(), rx));
+    tx
+}
+
+fn take_answer_stream(request_id: &str) -> Option<tokio::sync::mpsc::UnboundedReceiver<String>> {
+    ANSWER_STREAMS.lock().unwrap_or_else(|e| e.into_inner()).remove(request_id).map(|(_, rx)| rx)
+}
+
 /// IPC: Speak text using the 3-tier fallback chain.
 ///
 /// Tries edge-tts (cloud) first, then the local Kokoro voice (offline only).
@@ -708,11 +734,17 @@ pub async fn speak_text(
     request_id: Option<String>,
     source_center: Option<String>,
     kind: Option<crate::speech_sync::SpeechKind>,
+    stream: Option<bool>,
     state: State<'_, TtsState>,
     meeting: State<'_, Arc<MeetingState>>,
     app: tauri::AppHandle,
 ) -> Result<(), String> {
     tracing::info!("tts: speaking '{}'", text);
+    // A streamed answer: `text` is its first clause; the rest arrives on the request's clause channel.
+    let live = match (stream, request_id.as_deref()) {
+        (Some(true), Some(id)) => take_answer_stream(id),
+        _ => None,
+    };
     crate::directed::note_spoken(&text); // echo rejection for open-mic turns (Phase 8)
     let _live = LiveSpeech::begin();
 
@@ -726,16 +758,37 @@ pub async fn speak_text(
     // Read settings
     let edge_voice = crate::commands::read_edge_tts_voice(&app);
     let voice_id = voice.unwrap_or_else(|| edge_voice.clone());
+    // Change 204: the voice the owner chose to replace Edge (read once per line for the paths below).
+    crate::tts_voice_provider::refresh(&app);
+    let replaced = crate::tts_voice_provider::current().replaces_edge();
     let tts_volume_pct = read_tts_volume(&app);
     // B3: emotional prosody (settings override or auto heuristics).
     let emotion = resolve_emotion(&app, &text);
+
+    if let Some(live) = live {
+        tracing::info!("[TTS] streamed answer: speaking clauses as they arrive");
+        let stream_volume_lease = if tts_volume_pct > 0 {
+            crate::volume::acquire_volume_lease(tts_volume_pct as f32 / 100.0)
+        } else {
+            None
+        };
+        let _stream_keep_awake_lease = crate::keep_awake::acquire_lease();
+        let result = speak_streaming(vec![text.clone()], Some(live), &voice_id, &state, my_generation, emotion, app.clone()).await;
+        drop(stream_volume_lease);
+        if result.is_ok() {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
+        meeting.set_tts_playing(false);
+        return result;
+    }
 
     // Fast path: exact-match cache (<5ms, no network, no synthesis).
     // Acks like "Ok sir." were pre-generated at boot — replay them instead
     // of re-synthesizing (which previously paid a probe + cold-engine cost).
     // Falls through to synthesis on miss.
     let trimmed = text.trim().trim_end_matches(['.', '!', '?', ',', ';']).trim();
-    let mut memory_hit = {
+    // The cached lines are in the Edge voice: a chosen replacement voice speaks every line itself.
+    let mut memory_hit = if replaced { None } else {
         let guard = state.cache.lock().await;
         guard
             .get(&text)
@@ -743,7 +796,7 @@ pub async fn speak_text(
             .filter(|h| cache_entry_usable(h, &state.cache, &edge_voice))
             .cloned()
     };
-    if memory_hit.is_none() {
+    if memory_hit.is_none() && !replaced {
         memory_hit = disk_lookup(&text, &edge_voice).await.filter(|h| cache_entry_usable(h, &state.cache, &edge_voice));
     }
     let (audio, sample_rate, caption) = if let Some(hit) = memory_hit {
@@ -756,8 +809,15 @@ pub async fn speak_text(
         // local engine runs ~real-time, so ANY multi-sentence reply streams
         // (first audio = one sentence, not the whole reply).
         let sentences = plan_chunks(&text);
-        let use_streaming = sentences.len() > 1
-            && (text.chars().count() >= STREAM_MIN_CHARS || !crate::tts_network::is_network_up());
+        // Change 203: with edge audio streaming on, a single cloud sentence also takes the streamed path so
+        // it starts playing as its audio arrives.
+        let edge_stream_one = crate::commands::read_edge_audio_stream(&app)
+            && crate::tts_network::is_network_up()
+            && !crate::tts_health::edge_degraded()
+            && !sentences.is_empty();
+        let use_streaming = edge_stream_one
+            || (sentences.len() > 1
+                && (text.chars().count() >= STREAM_MIN_CHARS || !crate::tts_network::is_network_up()));
         if use_streaming {
             // Set volume BEFORE playback (same as legacy path).
             let stream_volume_lease = if tts_volume_pct > 0 {
@@ -770,7 +830,7 @@ pub async fn speak_text(
             // drop (slightly later than the manual volume-lease drops below is harmless here —
             // unlike volume there is no audible defect from releasing a beat late).
             let _stream_keep_awake_lease = crate::keep_awake::acquire_lease();
-            match speak_streaming(sentences, &voice_id, &state, my_generation, emotion, app.clone()).await {
+            match speak_streaming(sentences, None, &voice_id, &state, my_generation, emotion, app.clone()).await {
                 Ok(()) => {
                     drop(stream_volume_lease);
                     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
@@ -1094,14 +1154,18 @@ pub async fn speak_cached(
     // Try to get cached audio
     let cache_arc = state.cache.clone();
     let cloud_voice = crate::commands::read_edge_tts_voice(&app);
-    let mut cached_audio = {
+    // Change 204: saved lines are in the Edge voice. With a replacement voice chosen, speak them in that voice
+    // instead (the miss path below tries it first), so one reply never mixes two voices.
+    crate::tts_voice_provider::refresh(&app);
+    let replaced = crate::tts_voice_provider::current().replaces_edge();
+    let mut cached_audio = if replaced { None } else {
         let cache = cache_arc.lock().await;
         cache
             .get(&text)
             .filter(|h| cache_entry_usable(h, &cache_arc, &cloud_voice))
             .cloned()
     };
-    if cached_audio.is_none() {
+    if cached_audio.is_none() && !replaced {
         cached_audio = disk_lookup(&text, &cloud_voice).await.filter(|h| cache_entry_usable(h, &cache_arc, &cloud_voice));
     }
 
@@ -1169,6 +1233,10 @@ async fn synthesize_with_fallback(
     emotion: crate::tts_edge::TtsEmotion,
 ) -> Result<(Vec<f32>, u32, CaptionTrack), String> {
     let _ = state; // the local engine is reached through the global handle (shared with the streaming producer)
+    // Change 204: the chosen replacement voice first; on failure Edge and the usual chain below.
+    if let Some(line) = chosen_line(text).await {
+        return Ok(line);
+    }
     // Upfront engine policy (Main Center TTS director, doc 74 P3):
     // network-down skips Edge entirely (saves
     // ~1-2s of waiting for Edge to fail). Identical branches to before —
@@ -1433,11 +1501,80 @@ async fn synthesize_chunk(
     synthesize_with_fallback(sentence, voice_id, state, emotion).await
 }
 
+/// One line in the voice the owner chose to replace Edge (change 204), or `None` when Edge should speak it:
+/// Edge is the choice, the API voice has no key, it is cooling down after a failure, it is a cloud voice and the
+/// network is down, or it failed just now (the failure is recorded and Edge speaks the line).
+async fn chosen_line(text: &str) -> Option<(Vec<f32>, u32, CaptionTrack)> {
+    use crate::tts_voice_provider as vp;
+    let choice = vp::current();
+    if !vp::should_try(&choice, crate::tts_network::is_network_up()) {
+        return None;
+    }
+    let started = std::time::Instant::now();
+    let result = match choice.provider {
+        vp::VoiceProvider::Kokoro => synthesize_local(text).await,
+        _ => tokio::time::timeout(std::time::Duration::from_secs(10), vp::synthesize_api(&choice, text))
+            .await
+            .unwrap_or_else(|_| Err("timed out".to_string())),
+    };
+    match result {
+        Ok(line) => {
+            vp::note_ok(choice.provider);
+            tracing::info!(
+                "[TTS] engine={} voice={} ({}ms)",
+                choice.provider.label(),
+                if choice.voice.is_empty() { "-" } else { &choice.voice },
+                started.elapsed().as_millis()
+            );
+            Some(line)
+        }
+        Err(e) => {
+            vp::note_failed(choice.provider, &e);
+            None
+        }
+    }
+}
+
+/// Is `sentence` already in the voice cache (then it plays from memory and needs no stream)?
+async fn cache_has(state: &TtsState, sentence: &str, voice_id: &str) -> bool {
+    let trimmed = sentence.trim().trim_end_matches(['.', '!', '?', ',', ';']).trim();
+    let guard = state.cache.lock().await;
+    guard
+        .get(sentence)
+        .or_else(|| guard.get(trimmed))
+        .is_some_and(|h| cache_entry_usable(h, &state.cache, voice_id))
+}
+
+/// The part of a whole synthesized sentence after `heard_ms` (what a broken stream had not played yet), with
+/// its caption words moved to the tail's own timeline. `None` when nothing is left. Pure.
+pub(crate) fn tail_after(
+    samples: Vec<f32>,
+    sr: u32,
+    caption: CaptionTrack,
+    heard_ms: u64,
+) -> Option<(Vec<f32>, u32, CaptionTrack)> {
+    let skip = (heard_ms as usize).saturating_mul(sr as usize) / 1000;
+    if skip >= samples.len() {
+        return None;
+    }
+    let tail = samples[skip..].to_vec();
+    let total_ms = tail.len() as u64 * 1000 / (sr as u64).max(1);
+    let words = caption
+        .words
+        .into_iter()
+        .filter(|w| w.start_ms >= heard_ms)
+        .map(|w| CaptionWord { start_ms: w.start_ms - heard_ms, ..w })
+        .collect();
+    let envelope = compute_envelope(&tail, sr, ENVELOPE_FRAME_MS);
+    Some((tail, sr, CaptionTrack { words, total_ms, envelope, frame_ms: ENVELOPE_FRAME_MS, envelope_start_ms: 0, ..caption }))
+}
+
 /// Streaming playback: chunk 0 is already synthesized (plays immediately);
 /// remaining chunks are synthesized while earlier audio plays. Barge-in
 /// checked before each synthesis + append, and during the drain poll.
 async fn speak_streaming(
     sentences: Vec<String>,
+    mut live: Option<tokio::sync::mpsc::UnboundedReceiver<String>>,
     voice_id: &str,
     state: &TtsState,
     my_generation: usize,
@@ -1448,14 +1585,44 @@ async fn speak_streaming(
     if TTS_GENERATION.load(Ordering::SeqCst) > my_generation {
         return Ok(());
     }
-    let (first_audio, first_sr, first_caption) = synthesize_chunk(&sentences[0], voice_id, state, emotion).await?;
+    // Change 203: the first sentence plays as its Edge audio arrives (setting `edgeAudioStream`). The rest of
+    // its pieces are forwarded by the producer below, ahead of the later sentences.
+    let mut first_pieces: Option<tokio::sync::mpsc::UnboundedReceiver<Result<crate::tts_edge_stream::Piece, String>>> = None;
+    // Change 204: the chosen replacement voice speaks first; if it fails, the Edge path below takes over.
+    let chosen_first = chosen_line(&sentences[0]).await;
+    let started_on_chosen = chosen_first.is_some();
+    let streamable = !started_on_chosen
+        && crate::commands::read_edge_audio_stream(&app)
+        && crate::tts_network::is_network_up()
+        && !crate::tts_health::edge_degraded()
+        && !cache_has(state, &sentences[0], voice_id).await;
+    let (first_audio, first_sr, first_caption) = if let Some(line) = chosen_first {
+        line
+    } else if streamable {
+        let t = std::time::Instant::now();
+        match crate::tts_edge_stream::stream_sentence(&sentences[0], voice_id).await {
+            Ok((piece, rest)) => {
+                tracing::info!("[TTS] edge audio streaming: first {}ms of audio after {}ms", piece.total_ms(), t.elapsed().as_millis());
+                first_pieces = Some(rest);
+                piece.into_track(ENVELOPE_FRAME_MS)
+            }
+            Err(e) => {
+                tracing::warn!("[TTS] edge audio streaming unavailable ({e}); synthesizing the whole sentence");
+                synthesize_chunk(&sentences[0], voice_id, state, emotion).await?
+            }
+        }
+    } else {
+        synthesize_chunk(&sentences[0], voice_id, state, emotion).await?
+    };
+    let first_sentence = sentences[0].clone();
     // A cached phrase that was voiced locally should NOT force the rest of the reply to use Kokoro
     // if the network is up and Edge TTS is healthy.
     let utterance_local = first_caption.estimated && (!crate::tts_network::is_network_up() || crate::tts_health::edge_degraded());
     let utterance_system = first_caption.system;
+    let first_caption_ms = first_caption.total_ms;
     tracing::info!(
         "[TTS] streaming reply: engine={} voice={} chunks={}",
-        if utterance_local { "local" } else { "edge" },
+        if started_on_chosen { "chosen" } else if utterance_local { "local" } else { "edge" },
         voice_id,
         sentences.len()
     );
@@ -1474,8 +1641,54 @@ async fn speak_streaming(
         // owner's local twin voice, and only if that also fails in the Windows voice (2026-10-28 log: the
         // briefing's tail was read by the Windows voice, a third voice nobody chose). A voice change is
         // better than a half-spoken answer; it happens at most once per reply, and only on failure.
-        let mut engine = ChunkEngine::start(utterance_local, utterance_system);
-        for s in rest {
+        let mut engine = if started_on_chosen { ChunkEngine::Chosen } else { ChunkEngine::start(utterance_local, utterance_system) };
+        // The streamed first sentence: forward its remaining pieces before anything else.
+        if let Some(mut pieces) = first_pieces {
+            let first_ms = first_caption_ms;
+            let mut sent_ms = first_ms;
+            while let Some(item) = pieces.recv().await {
+                if TTS_GENERATION.load(Ordering::SeqCst) > gen {
+                    break;
+                }
+                match item {
+                    Ok(piece) => {
+                        sent_ms += piece.total_ms();
+                        if stream_tx.send(Some(piece.into_track(ENVELOPE_FRAME_MS))).is_err() {
+                            break;
+                        }
+                    }
+                    Err(e) => {
+                        // Broke after some audio played: finish the sentence from a whole-piece synthesis,
+                        // skipping what was already heard.
+                        tracing::warn!("tts: edge stream broke after {sent_ms}ms ({e}); finishing the sentence");
+                        if let Ok((samples, sr, caption)) =
+                            synthesize_chunk_owned(&first_sentence, &voice_owned, &state_ref, emotion, false, false).await
+                        {
+                            if let Some(tail) = tail_after(samples, sr, caption, sent_ms) {
+                                let _ = stream_tx.send(Some(tail));
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        let mut rest = rest.into_iter();
+        loop {
+            // The planned sentences first, then (for a streamed answer) clauses as the model writes them.
+            let s = match rest.next() {
+                Some(s) => s,
+                None => match live.as_mut() {
+                    Some(rx) => match next_live_clause(rx, gen).await {
+                        Some(s) => {
+                            crate::directed::note_spoken(&s); // echo rejection, as speak_text does for its text
+                            s
+                        }
+                        None => break,
+                    },
+                    None => break,
+                },
+            };
             if TTS_GENERATION.load(Ordering::SeqCst) > gen {
                 break;
             }
@@ -1506,9 +1719,27 @@ async fn speak_streaming(
     play_audio_streamed(first, stream_rx, my_generation, app).await
 }
 
+/// The next clause of a streamed answer, or `None` when the answer is complete or this utterance was stopped
+/// (a barge-in must not wait for the model to write its next sentence). Dropping the receiver on `None` also
+/// tells the model stream to stop.
+async fn next_live_clause(rx: &mut tokio::sync::mpsc::UnboundedReceiver<String>, gen: usize) -> Option<String> {
+    loop {
+        if TTS_GENERATION.load(Ordering::SeqCst) > gen {
+            rx.close();
+            return None;
+        }
+        match tokio::time::timeout(std::time::Duration::from_millis(100), rx.recv()).await {
+            Ok(next) => return next,
+            Err(_) => continue,
+        }
+    }
+}
+
 /// Which voice speaks the rest of a streamed reply. Falls one step at a time, never back up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ChunkEngine {
+    /// The voice the owner chose to replace Edge (change 204); falls to Edge.
+    Chosen,
     Cloud,
     LocalTwin,
     WindowsVoice,
@@ -1529,6 +1760,7 @@ impl ChunkEngine {
     /// The next voice to try after a failure: cloud, then the local twin, then the Windows voice last.
     fn after_failure(self) -> Option<Self> {
         match self {
+            Self::Chosen => Some(Self::Cloud),
             Self::Cloud => Some(Self::LocalTwin),
             Self::LocalTwin => Some(Self::WindowsVoice),
             Self::WindowsVoice => None,
@@ -1537,6 +1769,7 @@ impl ChunkEngine {
 
     fn label(self) -> &'static str {
         match self {
+            Self::Chosen => "your chosen voice",
             Self::Cloud => "the cloud voice",
             Self::LocalTwin => "the local twin voice",
             Self::WindowsVoice => "the Windows voice",
@@ -1552,6 +1785,7 @@ async fn synthesize_chunk_with(
     emotion: crate::tts_edge::TtsEmotion,
 ) -> Result<(Vec<f32>, u32, CaptionTrack), String> {
     match engine {
+        ChunkEngine::Chosen => chosen_line(sentence).await.ok_or_else(|| "the chosen voice failed".to_string()),
         ChunkEngine::Cloud => synthesize_chunk_owned(sentence, voice_id, state, emotion, false, false).await,
         ChunkEngine::LocalTwin => synthesize_chunk_owned(sentence, voice_id, state, emotion, true, false).await,
         ChunkEngine::WindowsVoice => synthesize_chunk_owned(sentence, voice_id, state, emotion, true, true).await,
@@ -2385,6 +2619,7 @@ mod voice_continuity_tests {
 
     #[test]
     fn a_failed_cloud_sentence_falls_to_the_local_twin_before_the_windows_voice() {
+        assert_eq!(ChunkEngine::Chosen.after_failure(), Some(ChunkEngine::Cloud), "a chosen voice falls to Edge (change 204)");
         assert_eq!(ChunkEngine::Cloud.after_failure(), Some(ChunkEngine::LocalTwin));
         assert_eq!(ChunkEngine::LocalTwin.after_failure(), Some(ChunkEngine::WindowsVoice));
         assert_eq!(ChunkEngine::WindowsVoice.after_failure(), None);
@@ -2432,6 +2667,89 @@ mod voice_continuity_tests {
 /// when `starts_now` have started? Not if a newer one began during the grace period.
 pub(crate) fn tts_end_applies(starts_at_end: u64, starts_now: u64) -> bool {
     starts_now == starts_at_end
+}
+
+#[cfg(test)]
+mod chosen_voice_tests {
+    use super::*;
+    use crate::tts_voice_provider as vp;
+
+    /// Change 204, live: a chosen voice that fails hands the line back (Edge speaks it) and then rests, so the
+    /// next line goes straight to Edge without waiting on the broken voice again.
+    #[tokio::test]
+    #[ignore = "live: uses the network"]
+    async fn live_a_failing_chosen_voice_hands_the_line_to_edge_and_rests() {
+        crate::tts_network::set_network_up();
+        vp::set_current_for_test(vp::VoiceChoice {
+            provider: vp::VoiceProvider::ElevenLabs,
+            voice: vp::DEFAULT_ELEVENLABS_VOICE.into(),
+            model: vp::DEFAULT_ELEVENLABS_MODEL.into(),
+            key: Some("invalid-test-key".into()),
+        });
+        let t = std::time::Instant::now();
+        assert!(chosen_line("Hello there.").await.is_none(), "the refused voice gives the line to Edge");
+        let first_ms = t.elapsed().as_millis();
+        let t = std::time::Instant::now();
+        assert!(chosen_line("Second line.").await.is_none());
+        let second_ms = t.elapsed().as_millis();
+        println!("first line handed to Edge after {first_ms}ms; second line after {second_ms}ms (cooling down)");
+        assert!(second_ms < 5, "no second request to a voice that just failed");
+        // And Edge itself speaks the line:
+        let (samples, _, _) = crate::tts_edge::synthesize_to_pcm("Hello there.", "en-GB-RyanNeural").await.unwrap();
+        assert!(!samples.is_empty());
+        vp::set_current_for_test(vp::VoiceChoice::edge());
+    }
+
+    #[tokio::test]
+    async fn edge_as_the_choice_never_calls_another_voice() {
+        vp::set_current_for_test(vp::VoiceChoice::edge());
+        let t = std::time::Instant::now();
+        assert!(chosen_line("Hello.").await.is_none());
+        assert!(t.elapsed() < std::time::Duration::from_millis(5));
+    }
+}
+
+#[cfg(test)]
+mod answer_stream_tests {
+    use super::*;
+
+    #[test]
+    fn a_broken_stream_continues_from_where_the_listener_was() {
+        let sr = 1000; // 1 sample per ms keeps the numbers readable
+        let w = |t: &str, s: u64| CaptionWord { text: t.into(), start_ms: s, duration_ms: 50 };
+        let caption = CaptionTrack { words: vec![w("a", 0), w("b", 300), w("c", 700)], total_ms: 1000, ..Default::default() };
+        let (tail, _, cap) = tail_after(vec![0.5; 1000], sr, caption.clone(), 300).unwrap();
+        assert_eq!(tail.len(), 700);
+        assert_eq!(cap.total_ms, 700);
+        assert_eq!(cap.words, vec![w("b", 0), w("c", 400)], "only unheard words, on the tail's timeline");
+        assert!(tail_after(vec![0.5; 1000], sr, caption, 1000).is_none(), "nothing left to play");
+    }
+
+    #[tokio::test]
+    async fn live_clauses_arrive_in_order_and_end_when_the_writer_is_done() {
+        let tx = open_answer_stream("req-order");
+        let mut rx = take_answer_stream("req-order").expect("registered");
+        assert!(take_answer_stream("req-order").is_none(), "taken once");
+        tx.send("one.".into()).unwrap();
+        tx.send("two.".into()).unwrap();
+        drop(tx);
+        // A generation far in the future: this utterance is never superseded here.
+        let gen = usize::MAX / 2;
+        assert_eq!(next_live_clause(&mut rx, gen).await.as_deref(), Some("one."));
+        assert_eq!(next_live_clause(&mut rx, gen).await.as_deref(), Some("two."));
+        assert_eq!(next_live_clause(&mut rx, gen).await, None);
+    }
+
+    #[tokio::test]
+    async fn a_stop_ends_the_wait_and_closes_the_channel_for_the_writer() {
+        let tx = open_answer_stream("req-stop");
+        let mut rx = take_answer_stream("req-stop").unwrap();
+        let mine = TTS_GENERATION.fetch_add(1, Ordering::SeqCst); // a newer utterance now exists
+        let t = std::time::Instant::now();
+        assert_eq!(next_live_clause(&mut rx, mine).await, None, "superseded: no more clauses");
+        assert!(t.elapsed() < std::time::Duration::from_millis(150));
+        assert!(tx.send("late.".into()).is_err(), "the model stream sees the closed channel and stops");
+    }
 }
 
 #[cfg(test)]

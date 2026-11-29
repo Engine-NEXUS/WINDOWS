@@ -2685,14 +2685,10 @@ fn save_settings_with_voice_intent<R: Runtime>(
     settings.groq_api_key = settings.groq_api_key.trim().to_string();
     settings.gemini_api_key = settings.gemini_api_key.trim().to_string();
     settings.cerebras_api_key = settings.cerebras_api_key.trim().to_string();
-    // The keychain wins on read (`read_api_key`), but Settings only ever wrote
-    // settings.json — so a stale keychain copy (from a heal-forward / import)
-    // silently overrode a corrected key and made "Test key" report the OLD
-    // key's result. Every save now updates both stores (an emptied field
-    // clears the credential).
-    crate::auth_vault::set_api_key("groq", &settings.groq_api_key);
-    crate::auth_vault::set_api_key("gemini", &settings.gemini_api_key);
-    crate::auth_vault::set_api_key("cerebras", &settings.cerebras_api_key);
+    // Keys reach the keychain only through `api_keys::handle_save_key` below: a non-empty field is stored, an
+    // EMPTY field changes nothing. This used to call `set_api_key` here too, where an empty string CLEARS the
+    // credential — the form's key fields are normally empty (keys live in the keychain, not the form), so any
+    // Save deleted the owner's Groq key (live 2026-11-26). Deleting is `api_key_delete` only.
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     settings.speaker_verification = voice_profile::voice_lock_after_settings_save(
@@ -3147,6 +3143,32 @@ pub fn read_smart_turn<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
         .or_else(|| json.get("smart_turn"))
         .and_then(|v| v.as_bool())
         .unwrap_or(false)
+}
+
+/// Read the streamAnswers flag (docs/features/195 C1): speak a chat answer clause by clause while the model is
+/// still writing it. Defaults to FALSE until the live latency gate passes.
+pub fn read_stream_answers<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    let Ok(dir) = app.path().app_data_dir() else { return false; };
+    let Ok(content) = std::fs::read_to_string(dir.join("settings.json")) else { return false; };
+    let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else { return false; };
+    json.get("streamAnswers")
+        .or_else(|| json.get("stream_answers"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+}
+
+/// Read the edgeAudioStream flag (change 203): play the Edge voice as its audio arrives instead of after the
+/// whole sentence is synthesized. ON by default (owner, 2026-11-25: Edge is how NEXUS speaks, so this is not a
+/// user option). `"edgeAudioStream": false` in settings.json is a hidden emergency off switch only; it is not
+/// shown in the Settings UI.
+pub fn read_edge_audio_stream<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    let Ok(dir) = app.path().app_data_dir() else { return true; };
+    let Ok(content) = std::fs::read_to_string(dir.join("settings.json")) else { return true; };
+    let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else { return true; };
+    json.get("edgeAudioStream")
+        .or_else(|| json.get("edge_audio_stream"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true)
 }
 
 /// Read turnEagerness ("low" | "medium" | "high") from settings.json. Unknown -> "medium".

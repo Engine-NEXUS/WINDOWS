@@ -28,6 +28,13 @@ use serde::{Deserialize, Serialize};
 /// Higher = more strict (only accepts the enrolled speaker)
 pub const DEFAULT_THRESHOLD: f32 = 0.45;
 
+/// Said and shown when a profile was recorded with an older speaker model.
+pub const OLDER_MODEL_MESSAGE: &str =
+    "Your voice profile was made with an older voice model. Record your voice again in the Command Hub to use Voice Lock.";
+
+/// Length of one speaker embedding (the Voice Lock speaker model's output).
+pub const EMBEDDING_DIM: usize = crate::speaker_embed::DIM;
+
 /// Maximum number of embedding vectors to store in the profile.
 /// Apple Siri grows the profile to 40 vectors via implicit enrollment.
 /// We use the same limit.
@@ -130,8 +137,12 @@ pub const SOUND_ALIKES: &[&str] = &[
 /// Voice profile metadata and embeddings. The disk representation is sealed.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VoiceProfile {
-    /// Enrolled embedding vectors (96-dimensional each)
+    /// Enrolled embedding vectors (`EMBEDDING_DIM` each, unit length)
     pub embeddings: Vec<Vec<f32>>,
+    /// Speaker model that made the embeddings (`speaker_embed::MODEL_ID`). Profiles from an older
+    /// model (the field is missing) cannot be compared and must be recorded again.
+    #[serde(default)]
+    pub model: String,
     /// Cosine similarity threshold for acceptance
     pub threshold: f32,
     /// Number of enrollment clips used
@@ -149,6 +160,7 @@ impl VoiceProfile {
     pub fn new(threshold: f32) -> Self {
         VoiceProfile {
             embeddings: Vec::new(),
+            model: crate::speaker_embed::MODEL_ID.to_string(),
             threshold,
             num_clips: 0,
             wake_variants: vec!["nexus".to_string()],
@@ -182,6 +194,9 @@ impl VoiceProfile {
         };
         let profile: VoiceProfile = serde_json::from_slice(&plain)
             .map_err(|e| anyhow::anyhow!("Failed to parse voice profile: {e}"))?;
+        if profile.model != crate::speaker_embed::MODEL_ID {
+            anyhow::bail!("{}", OLDER_MODEL_MESSAGE);
+        }
         if !profile.is_valid() {
             anyhow::bail!("Voice profile is invalid");
         }
@@ -230,13 +245,14 @@ impl VoiceProfile {
     }
 
     pub fn is_valid(&self) -> bool {
-        self.num_clips >= MIN_ENROLLMENT_CLIPS
+        self.model == crate::speaker_embed::MODEL_ID
+            && self.num_clips >= MIN_ENROLLMENT_CLIPS
             && self.embeddings.len() >= MIN_ENROLLMENT_CLIPS
             && self.embeddings.len() <= MAX_ENROLLMENT_VECTORS
             && self.threshold.is_finite()
             && (DEFAULT_THRESHOLD..=0.95).contains(&self.threshold)
             && self.embeddings.iter().all(|v| {
-                v.len() == 96
+                v.len() == EMBEDDING_DIM
                     && v.iter().all(|x| x.is_finite())
                     && v.iter().any(|x| *x != 0.0)
             })
@@ -335,7 +351,7 @@ pub fn calibrate_owner_threshold(enrolled: &[Vec<f32>], held_out: &[Vec<f32>]) -
     let mut profile = VoiceProfile::new(DEFAULT_THRESHOLD);
     profile.embeddings = enrolled.to_vec();
     profile.num_clips = enrolled.len();
-    if !profile.is_valid() || held_out.iter().any(|v| v.len() != 96 || v.iter().any(|x| !x.is_finite())) {
+    if !profile.is_valid() || held_out.iter().any(|v| v.len() != EMBEDDING_DIM || v.iter().any(|x| !x.is_finite())) {
         anyhow::bail!("Invalid calibration recordings");
     }
     let min_owner = held_out.iter().map(|v| verify_speaker(&profile, v)).fold(f32::INFINITY, f32::min);
@@ -348,41 +364,6 @@ pub fn calibrate_owner_threshold(enrolled: &[Vec<f32>], held_out: &[Vec<f32>]) -
 /// Resolve the voice profile file path from the app data directory.
 pub fn resolve_profile_path(app_data_dir: &Path) -> PathBuf {
     app_data_dir.join("voice_profile.json")
-}
-
-/// Use the most energetic 1.28-second window, rather than a recording's
-/// trailing silence. Enrollment and live verification must select alike.
-pub fn speaker_audio_window(audio: &[f32]) -> Option<&[f32]> {
-    const WINDOW: usize = 16 * 1280;
-    if audio.is_empty() || audio.iter().any(|sample| !sample.is_finite() || sample.abs() > 1.0) {
-        return None;
-    }
-    let width = audio.len().min(WINDOW);
-    let square = |sample: f32| f64::from(sample).powi(2);
-    let mut energy: f64 = audio[..width].iter().map(|&sample| square(sample)).sum();
-    let mut best_energy = energy;
-    let mut best_start = 0;
-    for end in width..audio.len() {
-        energy += square(audio[end]) - square(audio[end - width]);
-        if energy > best_energy {
-            best_energy = energy;
-            best_start = end + 1 - width;
-        }
-    }
-    (best_energy > 0.0).then_some(&audio[best_start..best_start + width])
-}
-
-/// Pool exactly the live pipeline's sixteen 96-dimensional feature frames.
-/// Malformed model output must not be padded into an apparently valid profile.
-pub fn pool_speaker_frames(frames: &[f32]) -> Option<Vec<f32>> {
-    if frames.len() != 16 * 96 || frames.iter().any(|value| !value.is_finite()) {
-        return None;
-    }
-    let embedding: Vec<f32> = (0..96)
-        .map(|column| (0..16).map(|row| frames[row * 96 + column]).sum::<f32>() / 16.0)
-        .collect();
-    (embedding.iter().all(|value| value.is_finite())
-        && embedding.iter().any(|value| *value != 0.0)).then_some(embedding)
 }
 
 /// Delete a profile and report an OS refusal instead of claiming success.
@@ -464,7 +445,7 @@ impl SpeakerVerifier {
         if !threshold.is_finite() || !(DEFAULT_THRESHOLD..=0.95).contains(&threshold) {
             return Err(anyhow::anyhow!("Invalid speaker threshold"));
         }
-        if embeddings.iter().any(|v| v.len() != 96 || v.iter().any(|x| !x.is_finite()) || v.iter().all(|x| *x == 0.0)) {
+        if embeddings.iter().any(|v| v.len() != EMBEDDING_DIM || v.iter().any(|x| !x.is_finite()) || v.iter().all(|x| *x == 0.0)) {
             return Err(anyhow::anyhow!("Invalid speaker embedding"));
         }
 
@@ -520,6 +501,29 @@ impl SpeakerVerifier {
 mod tests {
     use super::*;
 
+    /// A profile recorded with the old wake-word features (no `model`, 96 numbers per clip) must be
+    /// refused with a message that tells the owner to record again, never compared with new embeddings.
+    #[test]
+    fn a_profile_from_the_older_speaker_model_is_refused_with_a_clear_message() {
+        let path = std::env::temp_dir().join("nexus_voice_profile_older_model.json");
+        let old = serde_json::json!({
+            "embeddings": vec![vec![0.2f32; 96]; 5],
+            "threshold": 0.9, "num_clips": 5, "wake_variants": ["nexus"],
+            "created_at": 1, "updated_at": 1
+        });
+        std::fs::write(&path, serde_json::to_vec(&old).unwrap()).unwrap();
+        let err = VoiceProfile::load(&path).unwrap_err().to_string();
+        assert!(err.contains("older voice model") && err.contains("Record your voice again"), "{err}");
+        assert!(SpeakerVerifier::new(path.clone()).is_err(), "Voice Lock must not run on an old profile");
+
+        // Right model name but the old vector size: still invalid.
+        let mut wrong = VoiceProfile::new(0.6);
+        for _ in 0..5 { wrong.embeddings.push(vec![0.2; 96]); }
+        wrong.num_clips = 5;
+        assert!(!wrong.is_valid());
+        let _ = std::fs::remove_file(&path);
+    }
+
     #[test]
     fn test_cosine_similarity_identical() {
         let a = vec![1.0, 2.0, 3.0];
@@ -564,7 +568,7 @@ mod tests {
     #[test]
     fn test_voice_profile_add_embedding() {
         let mut profile = VoiceProfile::new(DEFAULT_THRESHOLD);
-        let embedding = vec![0.1; 96];
+        let embedding = vec![0.1; EMBEDDING_DIM];
         profile.add_embedding(embedding);
         assert!(profile.is_enrolled());
         assert_eq!(profile.num_embeddings(), 1);
@@ -574,7 +578,7 @@ mod tests {
     fn test_voice_profile_max_embeddings() {
         let mut profile = VoiceProfile::new(DEFAULT_THRESHOLD);
         for i in 0..MAX_ENROLLMENT_VECTORS + 5 {
-            profile.add_embedding(vec![i as f32; 96]);
+            profile.add_embedding(vec![i as f32; EMBEDDING_DIM]);
         }
         assert_eq!(profile.num_embeddings(), MAX_ENROLLMENT_VECTORS);
     }
@@ -608,7 +612,7 @@ mod tests {
     #[test]
     fn test_verify_speaker_no_profile() {
         let profile = VoiceProfile::new(DEFAULT_THRESHOLD);
-        let embedding = vec![0.5; 96];
+        let embedding = vec![0.5; EMBEDDING_DIM];
         let sim = verify_speaker(&profile, &embedding);
         assert_eq!(sim, f32::NEG_INFINITY, "No profile must fail closed");
     }
@@ -616,16 +620,16 @@ mod tests {
     #[test]
     fn test_verify_speaker_enrolled() {
         let mut profile = VoiceProfile::new(DEFAULT_THRESHOLD);
-        let enrolled_embedding = vec![0.5; 96];
+        let enrolled_embedding = vec![0.5; EMBEDDING_DIM];
         profile.add_embedding(enrolled_embedding);
 
         // Same embedding → high similarity
-        let test_embedding = vec![0.5; 96];
+        let test_embedding = vec![0.5; EMBEDDING_DIM];
         let sim = verify_speaker(&profile, &test_embedding);
         assert!(sim > 0.99, "Same embedding should have sim > 0.99, got {sim}");
 
         // Different embedding → lower similarity
-        let test_embedding = vec![-0.5; 96];
+        let test_embedding = vec![-0.5; EMBEDDING_DIM];
         let sim = verify_speaker(&profile, &test_embedding);
         assert!(sim < 0.0, "Opposite embedding should have sim < 0.0, got {sim}");
     }
@@ -644,9 +648,9 @@ mod tests {
 
         // Enroll with 3 embeddings
         let embeddings = vec![
-            vec![0.5; 96],
-            vec![0.51; 96],
-            vec![0.49; 96],
+            vec![0.5; EMBEDDING_DIM],
+            vec![0.51; EMBEDDING_DIM],
+            vec![0.49; EMBEDDING_DIM],
         ];
         verifier
             .enroll(embeddings, DEFAULT_THRESHOLD, vec!["nexus".to_string()])
@@ -654,13 +658,13 @@ mod tests {
         assert!(verifier.is_enrolled());
 
         // Verify with similar embedding → should pass
-        let test_embedding = vec![0.5; 96];
+        let test_embedding = vec![0.5; EMBEDDING_DIM];
         let (sim, verified) = verifier.verify(&test_embedding);
         assert!(verified, "Similar embedding should be verified (sim={sim})");
         assert!(sim > DEFAULT_THRESHOLD, "Similar embedding should have sim > threshold");
 
         // Verify with different embedding → should fail
-        let test_embedding = vec![-0.5; 96];
+        let test_embedding = vec![-0.5; EMBEDDING_DIM];
         let (sim, verified) = verifier.verify(&test_embedding);
         assert!(!verified, "Different embedding should not be verified (sim={sim})");
         assert!(sim < DEFAULT_THRESHOLD, "Different embedding should have sim < threshold");
@@ -681,7 +685,7 @@ mod tests {
         // Enroll with 3 embeddings
         verifier
             .enroll(
-                vec![vec![0.5; 96], vec![0.51; 96], vec![0.49; 96]],
+                vec![vec![0.5; EMBEDDING_DIM], vec![0.51; EMBEDDING_DIM], vec![0.49; EMBEDDING_DIM]],
                 DEFAULT_THRESHOLD,
                 vec!["nexus".to_string()],
             )
@@ -689,7 +693,7 @@ mod tests {
         assert_eq!(verifier.profile().unwrap().num_embeddings(), 3);
 
         // Implicit enroll adds one more
-        verifier.implicit_enroll(vec![0.52; 96]).unwrap();
+        verifier.implicit_enroll(vec![0.52; EMBEDDING_DIM]).unwrap();
         assert_eq!(verifier.profile().unwrap().num_embeddings(), 4);
 
         // Clean up
@@ -706,7 +710,7 @@ mod tests {
         let mut verifier = SpeakerVerifier::new(profile_path.clone()).unwrap();
         verifier
             .enroll(
-                vec![vec![0.5; 96], vec![0.51; 96], vec![0.49; 96]],
+                vec![vec![0.5; EMBEDDING_DIM], vec![0.51; EMBEDDING_DIM], vec![0.49; EMBEDDING_DIM]],
                 DEFAULT_THRESHOLD,
                 vec!["nexus".to_string()],
             )
@@ -727,9 +731,9 @@ mod tests {
         let _ = std::fs::remove_file(&profile_path);
 
         let mut profile = VoiceProfile::new(0.5);
-        profile.add_embedding(vec![0.1; 96]);
-        profile.add_embedding(vec![0.2; 96]);
-        profile.add_embedding(vec![0.3; 96]);
+        profile.add_embedding(vec![0.1; EMBEDDING_DIM]);
+        profile.add_embedding(vec![0.2; EMBEDDING_DIM]);
+        profile.add_embedding(vec![0.3; EMBEDDING_DIM]);
         profile.num_clips = 3;
         profile.wake_variants = vec!["nexus".to_string(), "hey nexus".to_string()];
         profile.save(&profile_path).unwrap();
@@ -769,15 +773,15 @@ mod tests {
 
     #[test]
     fn held_out_owner_recordings_set_threshold_without_entering_profile() {
-        let mut base = vec![0.0; 96];
+        let mut base = vec![0.0; EMBEDDING_DIM];
         base[0] = 1.0;
-        let mut held_out = vec![0.0; 96];
+        let mut held_out = vec![0.0; EMBEDDING_DIM];
         held_out[0] = 0.8;
         held_out[1] = 0.6;
         let threshold = calibrate_owner_threshold(&vec![base; 5], &vec![held_out; 5]).unwrap();
         assert!((threshold - 0.75).abs() < 0.001);
-        let bad = vec![0.0; 96];
-        assert!(calibrate_owner_threshold(&vec![vec![1.0; 96]; 5], &vec![bad; 5]).is_err());
+        let bad = vec![0.0; EMBEDDING_DIM];
+        assert!(calibrate_owner_threshold(&vec![vec![1.0; EMBEDDING_DIM]; 5], &vec![bad; 5]).is_err());
     }
 
     #[test]
@@ -785,13 +789,13 @@ mod tests {
         let path = std::env::temp_dir().join("nexus_voice_profile_fail_closed_test.json");
         let _ = std::fs::remove_file(&path);
         let mut verifier = SpeakerVerifier::new(path.clone()).unwrap();
-        assert!(!verifier.verify(&vec![1.0; 96]).1);
-        assert!(verifier.enroll(vec![vec![0.0; 96]; 3], 0.5, vec![]).is_err());
-        assert!(verifier.enroll(vec![vec![1.0; 96]; 3], f32::NAN, vec![]).is_err());
-        assert!(verifier.enroll(vec![vec![1.0; 96]; 3], 0.0, vec![]).is_err());
+        assert!(!verifier.verify(&vec![1.0; EMBEDDING_DIM]).1);
+        assert!(verifier.enroll(vec![vec![0.0; EMBEDDING_DIM]; 3], 0.5, vec![]).is_err());
+        assert!(verifier.enroll(vec![vec![1.0; EMBEDDING_DIM]; 3], f32::NAN, vec![]).is_err());
+        assert!(verifier.enroll(vec![vec![1.0; EMBEDDING_DIM]; 3], 0.0, vec![]).is_err());
         std::fs::write(&path, b"broken profile").unwrap();
         assert!(verifier.reload().is_err());
-        assert!(!verifier.verify(&vec![1.0; 96]).1);
+        assert!(!verifier.verify(&vec![1.0; EMBEDDING_DIM]).1);
         let _ = std::fs::remove_file(path);
     }
 
@@ -801,9 +805,9 @@ mod tests {
         std::fs::write(&path, b"corrupt profile").unwrap();
         assert!(SpeakerVerifier::new(path.clone()).is_err());
         let mut verifier = SpeakerVerifier::for_enrollment(path.clone());
-        assert!(!verifier.verify(&vec![0.2; 96]).1);
-        verifier.enroll(vec![vec![0.2; 96]; 5], 0.5, vec![]).unwrap();
-        assert!(SpeakerVerifier::new(path.clone()).unwrap().verify(&vec![0.2; 96]).1);
+        assert!(!verifier.verify(&vec![0.2; EMBEDDING_DIM]).1);
+        verifier.enroll(vec![vec![0.2; EMBEDDING_DIM]; 5], 0.5, vec![]).unwrap();
+        assert!(SpeakerVerifier::new(path.clone()).unwrap().verify(&vec![0.2; EMBEDDING_DIM]).1);
         std::fs::remove_file(path).unwrap();
     }
 
@@ -812,7 +816,7 @@ mod tests {
         let path = std::env::temp_dir().join("nexus_voice_profile_crypto_test.json");
         let _ = std::fs::remove_file(&path);
         let mut profile = VoiceProfile::new(0.5);
-        for _ in 0..3 { profile.add_embedding(vec![0.2; 96]); }
+        for _ in 0..3 { profile.add_embedding(vec![0.2; EMBEDDING_DIM]); }
         profile.num_clips = 3;
         std::fs::write(&path, serde_json::to_vec(&profile).unwrap()).unwrap();
         let loaded = VoiceProfile::load(&path).unwrap();
@@ -831,7 +835,7 @@ mod tests {
     fn shared_memory_key_profile_migrates_to_independent_voice_key() {
         let path = std::env::temp_dir().join(format!("nexus_profile_key_migration_{}.json", std::process::id()));
         let mut profile = VoiceProfile::new(0.5);
-        for _ in 0..3 { profile.add_embedding(vec![0.2; 96]); }
+        for _ in 0..3 { profile.add_embedding(vec![0.2; EMBEDDING_DIM]); }
         profile.num_clips = 3;
         let legacy = crate::memcore::crypto::process_key().unwrap();
         let dedicated = profile_key().unwrap();
@@ -858,26 +862,4 @@ mod tests {
         assert!(delete_profile_file(&path).is_ok());
     }
 
-    #[test]
-    fn speaker_window_preserves_signal_instead_of_silent_tail() {
-        let mut audio = vec![0.0; 48_000];
-        audio[4_000..10_000].fill(0.5);
-        let window = speaker_audio_window(&audio).unwrap();
-        assert_eq!(window.len(), 20_480);
-        assert_eq!(window.iter().filter(|&&sample| sample == 0.5).count(), 6_000);
-        assert!(speaker_audio_window(&vec![0.0; 48_000]).is_none());
-        assert!(speaker_audio_window(&[f32::NAN]).is_none());
-        assert!(speaker_audio_window(&[1.1]).is_none());
-    }
-
-    #[test]
-    fn speaker_pool_rejects_malformed_model_output() {
-        assert_eq!(pool_speaker_frames(&vec![0.5; 16 * 96]).unwrap(), vec![0.5; 96]);
-        assert!(pool_speaker_frames(&vec![0.5; 16 * 96 - 1]).is_none());
-        assert!(pool_speaker_frames(&vec![0.0; 16 * 96]).is_none());
-        assert!(pool_speaker_frames(&vec![f32::MAX; 16 * 96]).is_none());
-        let mut frames = vec![0.5; 16 * 96];
-        frames[0] = f32::NAN;
-        assert!(pool_speaker_frames(&frames).is_none());
-    }
 }

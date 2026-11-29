@@ -93,6 +93,9 @@ fn main() -> anyhow::Result<()> {
 
     let mut results = Vec::new();
     let mut owner_scores = Vec::new();
+    let mut owner_pos_scores = Vec::new();
+    let mut centroid_owner = Vec::new();
+    let mut centroid_other = Vec::new();
     let mut other_scores = Vec::new();
     let mut per_speaker: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     for (session, idx) in &sessions {
@@ -114,6 +117,10 @@ fn main() -> anyhow::Result<()> {
             let Some(e) = &owner_emb[i] else { continue };
             let s = wake_eval::speaker_score(&enrolled, e);
             owner_scores.push(s);
+            if c.label == "positive" {
+                owner_pos_scores.push(s);
+                centroid_owner.push(centroid_score(&enrolled, e));
+            }
             ot += 1;
             if s < thr {
                 orj += 1;
@@ -124,6 +131,7 @@ fn main() -> anyhow::Result<()> {
             let Some(e) = &other_emb[i] else { continue };
             let s = wake_eval::speaker_score(&enrolled, e);
             other_scores.push(s);
+            centroid_other.push(centroid_score(&enrolled, e));
             xt += 1;
             let entry = per_speaker.entry(c.speaker.clone()).or_default();
             entry.0 += 1;
@@ -146,6 +154,17 @@ fn main() -> anyhow::Result<()> {
     }
 
     let (eer, eer_t) = eer(&owner_scores, &other_scores);
+    let (eer_pos, eer_pos_t) = eer(&owner_pos_scores, &other_scores);
+    let (eer_cen, _) = eer(&centroid_owner, &centroid_other);
+    println!("max-cosine (app): EER all owner clips {:.2}%, wake-phrase clips {:.2}% at {:.3}; centroid on wake phrases {:.2}%",
+        eer * 100.0, eer_pos * 100.0, eer_pos_t, eer_cen * 100.0);
+    println!("threshold  owner wake-phrase rejected  other people accepted");
+    for k in 0..=12 {
+        let t = 0.20 + 0.05 * k as f32;
+        let frr = owner_pos_scores.iter().filter(|&&x| x < t).count() as f64 / owner_pos_scores.len().max(1) as f64;
+        let far = other_scores.iter().filter(|&&x| x >= t).count() as f64 / other_scores.len().max(1) as f64;
+        println!("  {t:.2}       {:>6.2}%                     {:>6.2}%", frr * 100.0, far * 100.0);
+    }
     let mut worst: Vec<(String, f64)> = per_speaker.into_iter().map(|(k, (n, a))| (k, ratio(a, n))).collect();
     worst.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
     worst.truncate(8);
@@ -263,6 +282,16 @@ fn embed(clips: &[Clip], failures: &mut usize) -> anyhow::Result<Vec<Option<Vec<
     let emb = wake_eval::speaker_embeddings(&audio)?;
     *failures += emb.iter().filter(|e| e.is_none()).count();
     Ok(emb)
+}
+
+/// Cosine against the mean of the enrolled vectors (comparison only; the app uses the max).
+fn centroid_score(enrolled: &[Vec<f32>], e: &[f32]) -> f32 {
+    let n = enrolled.len().max(1) as f32;
+    let c: Vec<f32> = (0..e.len()).map(|i| enrolled.iter().map(|v| v[i]).sum::<f32>() / n).collect();
+    let dot: f32 = c.iter().zip(e).map(|(a, b)| a * b).sum();
+    let na: f32 = c.iter().map(|a| a * a).sum::<f32>().sqrt();
+    let nb: f32 = e.iter().map(|b| b * b).sum::<f32>().sqrt();
+    dot / (na * nb).max(1e-9)
 }
 
 fn ratio(a: usize, n: usize) -> f64 {
