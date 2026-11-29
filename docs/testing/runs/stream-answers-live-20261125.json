@@ -1,0 +1,495 @@
+{
+  "rows": [
+    {
+      "batch": {
+        "answer_ms": 610,
+        "chars": 37,
+        "est_first_sound_ms": 895,
+        "first_chunk": "The capital of Australia is Canberra.",
+        "first_chunk_synth_ms": 285,
+        "provider": "Groq"
+      },
+      "question": "what is the capital of australia",
+      "stream": {
+        "clauses": [
+          "The capital of Australia is Canberra."
+        ],
+        "est_first_sound_ms": 661,
+        "first_clause_ms": 364,
+        "first_clause_synth_ms": 297,
+        "full_ms": 364,
+        "provider": "Groq",
+        "truncated": false
+      }
+    },
+    {
+      "batch": {
+        "answer_ms": 2192,
+        "chars": 172,
+        "est_first_sound_ms": 3282,
+        "first_chunk": "The Moon is roughly 384,400 kilometers (about 238,900 miles) from Earth on average,",
+        "first_chunk_synth_ms": 1090,
+        "provider": "Groq"
+      },
+      "question": "how far away is the moon",
+      "stream": {
+        "clauses": [
+          "The Moon is roughly 384,400 kilometers (about 238,900 miles) from Earth on average,",
+          "though its distance varies slightly as it orbits."
+        ],
+        "est_first_sound_ms": 857,
+        "first_clause_ms": 369,
+        "first_clause_synth_ms": 488,
+        "full_ms": 389,
+        "provider": "Groq",
+        "truncated": false
+      }
+    },
+    {
+      "batch": {
+        "answer_ms": 799,
+        "chars": 158,
+        "est_first_sound_ms": 2110,
+        "first_chunk": "Because molecules in the atmosphere scatter shorter blue wavelengths of sunlight more than the longer red wavelengths,",
+        "first_chunk_synth_ms": 1311,
+        "provider": "Groq"
+      },
+      "question": "why is the sky blue",
+      "stream": {
+        "clauses": [
+          "Because molecules in the atmosphere scatter shorter (blue) wavelengths of sunlight more than longer (red) wavelengths,",
+          "so the scattered blue light reaches our eyes from all directions, making the sky appear blue."
+        ],
+        "est_first_sound_ms": 954,
+        "first_clause_ms": 336,
+        "first_clause_synth_ms": 618,
+        "full_ms": 372,
+        "provider": "Groq",
+        "truncated": false
+      }
+    },
+    {
+      "batch": {
+        "answer_ms": 620,
+        "chars": 384,
+        "est_first_sound_ms": 993,
+        "first_chunk": "A vaccine introduces a harmless piece or version of a pathogen—like a protein,",
+        "first_chunk_synth_ms": 373,
+        "provider": "Groq"
+      },
+      "question": "explain how a vaccine trains the immune system",
+      "stream": {
+        "clauses": [
+          "A vaccine introduces a harmless piece or version of a pathogen—like a protein, dead virus, or mRNA—so your immune cells can recognize it, produce antibodies, and create memory cells;",
+          "later, if the real pathogen shows up, those prepared defenses respond quickly and prevent illness."
+        ],
+        "est_first_sound_ms": 3704,
+        "first_clause_ms": 1072,
+        "first_clause_synth_ms": 2632,
+        "full_ms": 1076,
+        "provider": "Groq",
+        "truncated": false
+      }
+    },
+    {
+      "batch": {
+        "answer_ms": 498,
+        "chars": 336,
+        "est_first_sound_ms": 877,
+        "first_chunk": "Try a calming routine:",
+        "first_chunk_synth_ms": 379,
+        "provider": "Groq"
+      },
+      "question": "what's a good way to fall asleep faster",
+      "stream": {
+        "clauses": [
+          "Try a consistent wind‑down routine:",
+          "dim the lights, avoid screens for at least 30 minutes, and do a few minutes of deep‑breathing or progressive muscle relaxation.",
+          "Keep the room cool and dark, and limit caffeine late in the day.",
+          "A regular sleep schedule reinforces your body’s natural clock, helping you drift off faster."
+        ],
+        "est_first_sound_ms": 1725,
+        "first_clause_ms": 1155,
+        "first_clause_synth_ms": 570,
+        "full_ms": 1283,
+        "provider": "Groq",
+        "truncated": false
+      }
+    },
+    {
+      "batch": {
+        "answer_ms": 757,
+        "chars": 339,
+        "est_first_sound_ms": 2146,
+        "first_chunk": "Research the company and role so you can speak confidently about how your skills match their needs.",
+        "first_chunk_synth_ms": 1389,
+        "provider": "Groq"
+      },
+      "question": "give me three tips for a job interview",
+      "stream": {
+        "clauses": [
+          "Research the company and role thoroughly, practice concise answers that showcase your achievements, and arrive early with a confident, professional demeanor."
+        ],
+        "est_first_sound_ms": 1319,
+        "first_clause_ms": 558,
+        "first_clause_synth_ms": 761,
+        "full_ms": 558,
+        "provider": "Groq",
+        "truncated": false
+      }
+    },
+    {
+      "batch": {
+        "answer_ms": 645,
+        "chars": 267,
+        "est_first_sound_ms": 1034,
+        "first_chunk": "Weather describes the day‑to‑day atmospheric conditions like temperature,",
+        "first_chunk_synth_ms": 389,
+        "provider": "Groq"
+      },
+      "question": "what is the difference between weather and climate",
+      "stream": {
+        "clauses": [
+          "Weather describes short‑term atmospheric conditions like temperature and rain over days or weeks,",
+          "while climate refers to the long‑term average patterns of those conditions over decades or more."
+        ],
+        "est_first_sound_ms": 1591,
+        "first_clause_ms": 664,
+        "first_clause_synth_ms": 927,
+        "full_ms": 703,
+        "provider": "Groq",
+        "truncated": false
+      }
+    },
+    {
+      "batch": {
+        "answer_ms": 590,
+        "chars": 219,
+        "est_first_sound_ms": 1200,
+        "first_chunk": "Jane Austen wrote *Pride and Prejudice*,",
+        "first_chunk_synth_ms": 610,
+        "provider": "Groq"
+      },
+      "question": "who wrote pride and prejudice and what is it about",
+      "stream": {
+        "clauses": [
+          "Jane Austen wrote Pride and Prejudice.",
+          "It follows the spirited Elizabeth Bennet as she navigates love, class, and family expectations in early‑19th‑century England, ultimately examining the misunderstandings and growth that lead to her marriage with Mr. Darcy."
+        ],
+        "est_first_sound_ms": 852,
+        "first_clause_ms": 343,
+        "first_clause_synth_ms": 509,
+        "full_ms": 438,
+        "provider": "Groq",
+        "truncated": false
+      }
+    },
+    {
+      "batch": {
+        "answer_ms": 764,
+        "chars": 313,
+        "est_first_sound_ms": 1569,
+        "first_chunk": "A refrigerator uses a refrigerant that absorbs heat from inside the compartment as it evaporates,",
+        "first_chunk_synth_ms": 805,
+        "provider": "Groq"
+      },
+      "question": "how does a refrigerator keep food cold",
+      "stream": {
+        "clauses": [
+          "A refrigerator uses a compressor to circulate a refrigerant that absorbs heat inside the cabinet,",
+          "then releases that heat outside via coils; the cycle continuously removes thermal energy from the food, keeping it cold."
+        ],
+        "est_first_sound_ms": 1170,
+        "first_clause_ms": 474,
+        "first_clause_synth_ms": 696,
+        "full_ms": 521,
+        "provider": "Groq",
+        "truncated": false
+      }
+    },
+    {
+      "batch": {
+        "answer_ms": 448,
+        "chars": 192,
+        "est_first_sound_ms": 747,
+        "first_chunk": "Try a quick spinach‑egg fried rice:",
+        "first_chunk_synth_ms": 299,
+        "provider": "Groq"
+      },
+      "question": "what should I cook tonight with rice, eggs and spinach",
+      "stream": {
+        "clauses": [
+          "Try a quick spinach‑egg fried rice:",
+          "sauté garlic, add chopped spinach until wilted, stir in beaten eggs, then mix in cooked rice, season with soy sauce, sesame oil and a pinch of pepper.",
+          "It's ready in under 15 minutes and packs protein and greens."
+        ],
+        "est_first_sound_ms": 1302,
+        "first_clause_ms": 470,
+        "first_clause_synth_ms": 832,
+        "full_ms": 569,
+        "provider": "Groq",
+        "truncated": false
+      }
+    },
+    {
+      "batch": {
+        "answer_ms": 1596,
+        "chars": 274,
+        "est_first_sound_ms": 2923,
+        "first_chunk": "Cats purr mainly to communicate contentment or to soothe themselves,",
+        "first_chunk_synth_ms": 1327,
+        "provider": "Groq"
+      },
+      "question": "why do cats purr",
+      "stream": {
+        "clauses": [
+          "Cats purr mainly to communicate contentment and to soothe themselves,",
+          "but they also use it for healing—vibrations can promote tissue repair and reduce pain.",
+          "It’s a versatile signal that can mean “I’m happy,” “I’m nervous,” or “I’m trying to recover.”"
+        ],
+        "est_first_sound_ms": 1062,
+        "first_clause_ms": 616,
+        "first_clause_synth_ms": 446,
+        "full_ms": 708,
+        "provider": "Groq",
+        "truncated": false
+      }
+    },
+    {
+      "batch": {
+        "answer_ms": 365,
+        "chars": 191,
+        "est_first_sound_ms": 978,
+        "first_chunk": "Compound interest is the interest you earn on both your original principal and any interest that’s already been added,",
+        "first_chunk_synth_ms": 613,
+        "provider": "Groq"
+      },
+      "question": "what is compound interest",
+      "stream": {
+        "clauses": [
+          "Compound interest is the interest you earn on both your original principal and any interest that’s already been added,",
+          "causing your investment to grow exponentially over time.",
+          "It’s calculated by applying the interest rate to the total balance each period, not just the initial amount."
+        ],
+        "est_first_sound_ms": 1188,
+        "first_clause_ms": 704,
+        "first_clause_synth_ms": 484,
+        "full_ms": 766,
+        "provider": "Groq",
+        "truncated": false
+      }
+    },
+    {
+      "batch": {
+        "answer_ms": 670,
+        "chars": 295,
+        "est_first_sound_ms": 1402,
+        "first_chunk": "Set a clear, short‑term goal for each study session,",
+        "first_chunk_synth_ms": 732,
+        "provider": "Groq"
+      },
+      "question": "how do I stay focused while studying for exams",
+      "stream": {
+        "clauses": [
+          "Set a clear, short‑term goal for each study session and use a timer—like the Pomodoro method—to work in focused bursts with brief breaks.",
+          "Eliminate distractions by turning off notifications, keeping your phone out of reach, and creating a tidy workspace.",
+          "Reward yourself with a quick walk or snack after each completed block to keep motivation high."
+        ],
+        "est_first_sound_ms": 1951,
+        "first_clause_ms": 480,
+        "first_clause_synth_ms": 1471,
+        "full_ms": 561,
+        "provider": "Groq",
+        "truncated": false
+      }
+    },
+    {
+      "batch": {
+        "answer_ms": 648,
+        "chars": 273,
+        "est_first_sound_ms": 1642,
+        "first_chunk": "Earthquakes happen when stress builds up in Earth’s crust and is suddenly released as rocks slip along faults,",
+        "first_chunk_synth_ms": 994,
+        "provider": "Groq"
+      },
+      "question": "what causes earthquakes",
+      "stream": {
+        "clauses": [
+          "Earthquakes occur when stress builds up along faults or plate boundaries and the rocks suddenly slip,",
+          "releasing energy as seismic waves.",
+          "The primary causes are the movement of tectonic plates—whether they collide, pull apart, or slide past each other—and, less commonly, volcanic activity or human‑induced actions like reservoir filling or mining."
+        ],
+        "est_first_sound_ms": 1084,
+        "first_clause_ms": 437,
+        "first_clause_synth_ms": 647,
+        "full_ms": 538,
+        "provider": "Groq",
+        "truncated": false
+      }
+    },
+    {
+      "batch": {
+        "answer_ms": 1059,
+        "chars": 212,
+        "est_first_sound_ms": 1623,
+        "first_chunk": "Octopuses have three hearts—two pump blood to their gills,",
+        "first_chunk_synth_ms": 564,
+        "provider": "Groq"
+      },
+      "question": "tell me a fun fact about octopuses",
+      "stream": {
+        "clauses": [
+          "Octopuses have three hearts—two pump blood to the gills,",
+          "while the third circulates it to the rest of the body.",
+          "Their blood is copper‑based, giving it a blue color that works better in cold, low‑oxygen water."
+        ],
+        "est_first_sound_ms": 903,
+        "first_clause_ms": 331,
+        "first_clause_synth_ms": 572,
+        "full_ms": 408,
+        "provider": "Groq",
+        "truncated": false
+      }
+    },
+    {
+      "batch": {
+        "answer_ms": 363,
+        "chars": 169,
+        "est_first_sound_ms": 1058,
+        "first_chunk": "Adults typically need about 7 to 9 hours of sleep per night,",
+        "first_chunk_synth_ms": 695,
+        "provider": "Groq"
+      },
+      "question": "how many hours of sleep does an adult need",
+      "stream": {
+        "clauses": [
+          "Adults typically need about 7 to 9 hours of sleep each night for optimal health and functioning."
+        ],
+        "est_first_sound_ms": 1352,
+        "first_clause_ms": 548,
+        "first_clause_synth_ms": 804,
+        "full_ms": 548,
+        "provider": "Groq",
+        "truncated": false
+      }
+    },
+    {
+      "batch": {
+        "answer_ms": 1328,
+        "chars": 303,
+        "est_first_sound_ms": 1896,
+        "first_chunk": "Immersion works fastest: surround yourself with the language through movies,",
+        "first_chunk_synth_ms": 568,
+        "provider": "Groq"
+      },
+      "question": "what is the best way to learn a new language quickly",
+      "stream": {
+        "clauses": [
+          "Focus on daily, active exposure:",
+          "combine short, spaced‑repetition flashcards for vocabulary with listening to native media and speaking practice with a language partner or tutor.",
+          "Prioritize high‑frequency words and phrases, and use the language in real contexts as soon as possible to reinforce retention."
+        ],
+        "est_first_sound_ms": 2066,
+        "first_clause_ms": 1623,
+        "first_clause_synth_ms": 443,
+        "full_ms": 1726,
+        "provider": "Groq",
+        "truncated": false
+      }
+    },
+    {
+      "batch": {
+        "answer_ms": 414,
+        "chars": 202,
+        "est_first_sound_ms": 1744,
+        "first_chunk": "An API, or Application Programming Interface,",
+        "first_chunk_synth_ms": 1330,
+        "provider": "Groq"
+      },
+      "question": "explain what an API is in simple words",
+      "stream": {
+        "clauses": [
+          "An API, or Application Programming Interface, is a set of rules that lets different software programs talk to each other, like a waiter taking orders between a customer and the kitchen.",
+          "It defines how requests are made and responses are returned, so developers can use existing services without needing to know their inner workings."
+        ],
+        "est_first_sound_ms": 1808,
+        "first_clause_ms": 348,
+        "first_clause_synth_ms": 1460,
+        "full_ms": 405,
+        "provider": "Groq",
+        "truncated": false
+      }
+    },
+    {
+      "batch": {
+        "answer_ms": 796,
+        "chars": 270,
+        "est_first_sound_ms": 1139,
+        "first_chunk": "Photosynthesis is the process plants,",
+        "first_chunk_synth_ms": 343,
+        "provider": "Groq"
+      },
+      "question": "what is photosynthesis",
+      "stream": {
+        "clauses": [
+          "Photosynthesis is the process plants, algae, and some bacteria use to convert sunlight, carbon dioxide, and water into glucose and oxygen.",
+          "It powers most life on Earth by storing solar energy in chemical bonds."
+        ],
+        "est_first_sound_ms": 1991,
+        "first_clause_ms": 435,
+        "first_clause_synth_ms": 1556,
+        "full_ms": 466,
+        "provider": "Groq",
+        "truncated": false
+      }
+    },
+    {
+      "batch": {
+        "answer_ms": 596,
+        "chars": 290,
+        "est_first_sound_ms": 1004,
+        "first_chunk": "Do a quick breathing exercise—inhale for four counts,",
+        "first_chunk_synth_ms": 408,
+        "provider": "Groq"
+      },
+      "question": "how can I reduce stress before a presentation",
+      "stream": {
+        "clauses": [
+          "Do a brief breathing exercise—inhale for four seconds, hold two, exhale for four—repeat a few times while visualizing a smooth, successful talk.",
+          "Then stretch or take a short walk to release tension, and run through your main points just once to boost confidence."
+        ],
+        "est_first_sound_ms": 2858,
+        "first_clause_ms": 1109,
+        "first_clause_synth_ms": 1749,
+        "full_ms": 1159,
+        "provider": "Groq",
+        "truncated": false
+      }
+    }
+  ],
+  "summary": {
+    "batch_answer_ms": {
+      "median": 648,
+      "p95": 1596
+    },
+    "batch_est_first_sound_ms": {
+      "median": 1402,
+      "p95": 2923
+    },
+    "failures": [],
+    "note": "est_first_sound = model time + Edge synthesis of the first spoken piece. Excludes speech-to-text, the frontend hop and audio device start (same for both paths).",
+    "questions": 20,
+    "stream_est_first_sound_ms": {
+      "median": 1319,
+      "p95": 2858
+    },
+    "stream_first_clause_ms": {
+      "median": 480,
+      "p95": 1155
+    },
+    "stream_full_ms": {
+      "median": 558,
+      "p95": 1283
+    }
+  }
+}

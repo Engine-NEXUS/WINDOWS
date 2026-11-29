@@ -1,0 +1,3723 @@
+{
+  "started": "2026-11-25T18:57:12.219Z",
+  "scenarios": {
+    "A_today": {
+      "patch": {
+        "streamAnswers": false,
+        "edgeAudioStream": false,
+        "voiceProvider": "edge"
+      },
+      "rows": [
+        {
+          "text": "what is the capital of australia",
+          "invoke": "ok",
+          "result_ms": 727,
+          "result_stream": false,
+          "result_text": "The capital of Australia is Canberra.",
+          "first_audio_ms": 809,
+          "answer_first_audio_ms": 809,
+          "pieces": [
+            {
+              "at_ms": 809,
+              "total_ms": 2472,
+              "words": "The capital of Australia is Canberra"
+            },
+            {
+              "at_ms": 809,
+              "total_ms": 2472,
+              "words": "The capital of Australia is Canberra"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 272,
+              "text": "On it sir."
+            },
+            {
+              "at_ms": 272,
+              "text": "On it sir."
+            }
+          ],
+          "audio_pieces": 2,
+          "audio_total_ms": 4944,
+          "caption_words": 12,
+          "captions_after_stop": null,
+          "final_text": null,
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=14"
+            ],
+            "router": [
+              "INFO 9router: fast path succeeded via Groq in 404ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "why is the sky blue",
+          "invoke": "ok",
+          "result_ms": 609,
+          "result_stream": false,
+          "result_text": "The sky looks blue because molecules in the atmosphere scatter short‑wavelength blue light more efficiently than longer wavelengths, sending blue light in all directions toward our eyes.",
+          "first_audio_ms": 1950,
+          "answer_first_audio_ms": 1950,
+          "pieces": [
+            {
+              "at_ms": 1950,
+              "total_ms": 7368,
+              "words": "The sky looks blue because molecules in the atmosphere scatter short‑wavelength blue light more efficiently than longer wavelengths"
+            },
+            {
+              "at_ms": 1950,
+              "total_ms": 7368,
+              "words": "The sky looks blue because molecules in the atmosphere scatter short‑wavelength blue light more efficiently than longer wavelengths"
+            },
+            {
+              "at_ms": 2119,
+              "total_ms": 3216,
+              "words": "sending blue light in all directions toward our eyes"
+            },
+            {
+              "at_ms": 2119,
+              "total_ms": 3216,
+              "words": "sending blue light in all directions toward our eyes"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 6,
+              "text": "One moment sir."
+            },
+            {
+              "at_ms": 6,
+              "text": "One moment sir."
+            }
+          ],
+          "audio_pieces": 4,
+          "audio_total_ms": 21168,
+          "caption_words": 54,
+          "captions_after_stop": null,
+          "final_text": null,
+          "log": {
+            "tts": [
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=2"
+            ],
+            "router": [
+              "INFO 9router: fast path succeeded via Groq in 564ms"
+            ],
+            "errors": [
+              "ERROR: The system was unable to find the specified registry key or value.\r"
+            ]
+          }
+        },
+        {
+          "text": "what is compound interest",
+          "invoke": "ok",
+          "result_ms": 786,
+          "result_stream": false,
+          "result_text": "Compound interest is the interest earned on both the original principal and any previously accumulated interest, causing your investment to grow faster over time.",
+          "first_audio_ms": 1480,
+          "answer_first_audio_ms": 1480,
+          "pieces": [
+            {
+              "at_ms": 1480,
+              "total_ms": 7104,
+              "words": "Compound interest is the interest earned on both the original principal and any previously accumulated interest"
+            },
+            {
+              "at_ms": 1480,
+              "total_ms": 7104,
+              "words": "Compound interest is the interest earned on both the original principal and any previously accumulated interest"
+            },
+            {
+              "at_ms": 1735,
+              "total_ms": 3120,
+              "words": "causing your investment to grow faster over time"
+            },
+            {
+              "at_ms": 1735,
+              "total_ms": 3120,
+              "words": "causing your investment to grow faster over time"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 237,
+              "text": "Let me check that sir."
+            },
+            {
+              "at_ms": 237,
+              "text": "Let me check that sir."
+            }
+          ],
+          "audio_pieces": 4,
+          "audio_total_ms": 20448,
+          "caption_words": 48,
+          "captions_after_stop": null,
+          "final_text": null,
+          "log": {
+            "tts": [
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=2"
+            ],
+            "router": [
+              "INFO 9router: fast path succeeded via Groq in 515ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "explain what an API is in simple words",
+          "invoke": "ok",
+          "result_ms": 773,
+          "result_stream": false,
+          "result_text": "Here is the response in the sidebar, sir.",
+          "first_audio_ms": 678,
+          "answer_first_audio_ms": 1783,
+          "pieces": [
+            {
+              "at_ms": 678,
+              "total_ms": 1872,
+              "words": "Right away sir"
+            },
+            {
+              "at_ms": 678,
+              "total_ms": 1872,
+              "words": "Right away sir"
+            },
+            {
+              "at_ms": 1783,
+              "total_ms": 2472,
+              "words": "Here is the response in the sidebar sir"
+            },
+            {
+              "at_ms": 1783,
+              "total_ms": 2472,
+              "words": "Here is the response in the sidebar sir"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 6,
+              "text": "Right away sir."
+            },
+            {
+              "at_ms": 6,
+              "text": "Right away sir."
+            }
+          ],
+          "audio_pieces": 4,
+          "audio_total_ms": 8688,
+          "caption_words": 22,
+          "captions_after_stop": null,
+          "final_text": null,
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=20",
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=22"
+            ],
+            "router": [
+              "INFO 9router: fast path succeeded via Groq in 734ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "how many hours of sleep does an adult need",
+          "invoke": "ok",
+          "result_ms": 868,
+          "result_stream": false,
+          "result_text": "Adults typically need 7 to 9 hours of sleep per night for optimal health and functioning.",
+          "first_audio_ms": 1538,
+          "answer_first_audio_ms": 1538,
+          "pieces": [
+            {
+              "at_ms": 1538,
+              "total_ms": 5496,
+              "words": "Adults typically need 7 to 9 hours of sleep per night for optimal health and functioning"
+            },
+            {
+              "at_ms": 1538,
+              "total_ms": 5496,
+              "words": "Adults typically need 7 to 9 hours of sleep per night for optimal health and functioning"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 262,
+              "text": "Right away sir."
+            },
+            {
+              "at_ms": 262,
+              "text": "Right away sir."
+            }
+          ],
+          "audio_pieces": 2,
+          "audio_total_ms": 10992,
+          "caption_words": 26,
+          "captions_after_stop": null,
+          "final_text": null,
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=24"
+            ],
+            "router": [
+              "INFO 9router: fast path succeeded via Groq in 583ms"
+            ],
+            "errors": []
+          }
+        }
+      ]
+    },
+    "B_edge_audio_stream": {
+      "patch": {
+        "streamAnswers": false,
+        "edgeAudioStream": true,
+        "voiceProvider": "edge"
+      },
+      "rows": [
+        {
+          "text": "what is the capital of australia",
+          "invoke": "ok",
+          "result_ms": 687,
+          "result_stream": false,
+          "result_text": "The capital of Australia is Canberra.",
+          "first_audio_ms": 677,
+          "answer_first_audio_ms": 1780,
+          "pieces": [
+            {
+              "at_ms": 677,
+              "total_ms": 1872,
+              "words": "Working on it sir"
+            },
+            {
+              "at_ms": 677,
+              "total_ms": 1872,
+              "words": "Working on it sir"
+            },
+            {
+              "at_ms": 1780,
+              "total_ms": 2472,
+              "words": "The capital of Australia is Canberra"
+            },
+            {
+              "at_ms": 1780,
+              "total_ms": 2472,
+              "words": "The capital of Australia is Canberra"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 5,
+              "text": "Working on it sir."
+            },
+            {
+              "at_ms": 5,
+              "text": "Working on it sir."
+            }
+          ],
+          "audio_pieces": 4,
+          "audio_total_ms": 8688,
+          "caption_words": 20,
+          "captions_after_stop": null,
+          "final_text": null,
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=26",
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=28"
+            ],
+            "router": [
+              "INFO 9router: fast path succeeded via Groq in 649ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "why is the sky blue",
+          "invoke": "ok",
+          "result_ms": 878,
+          "result_stream": false,
+          "result_text": "The sky appears blue because tiny air molecules scatter short‑wavelength blue light more efficiently than longer wavelengths, sending blue light in all directions toward our eyes.",
+          "first_audio_ms": 1185,
+          "answer_first_audio_ms": 1185,
+          "pieces": [
+            {
+              "at_ms": 1185,
+              "total_ms": 120,
+              "words": "The"
+            },
+            {
+              "at_ms": 1185,
+              "total_ms": 120,
+              "words": "The"
+            },
+            {
+              "at_ms": 1185,
+              "total_ms": 408,
+              "words": "sky appears"
+            },
+            {
+              "at_ms": 1185,
+              "total_ms": 408,
+              "words": "sky appears"
+            },
+            {
+              "at_ms": 1382,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1382,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1383,
+              "total_ms": 408,
+              "words": "blue because"
+            },
+            {
+              "at_ms": 1383,
+              "total_ms": 408,
+              "words": "blue because"
+            },
+            {
+              "at_ms": 1398,
+              "total_ms": 408,
+              "words": "tiny"
+            },
+            {
+              "at_ms": 1398,
+              "total_ms": 408,
+              "words": "tiny"
+            },
+            {
+              "at_ms": 1506,
+              "total_ms": 408,
+              "words": "air"
+            },
+            {
+              "at_ms": 1506,
+              "total_ms": 408,
+              "words": "air"
+            },
+            {
+              "at_ms": 1507,
+              "total_ms": 408,
+              "words": "molecules"
+            },
+            {
+              "at_ms": 1507,
+              "total_ms": 408,
+              "words": "molecules"
+            },
+            {
+              "at_ms": 1508,
+              "total_ms": 408,
+              "words": "scatter"
+            },
+            {
+              "at_ms": 1508,
+              "total_ms": 408,
+              "words": "scatter"
+            },
+            {
+              "at_ms": 1510,
+              "total_ms": 408,
+              "words": "short‑wavelength"
+            },
+            {
+              "at_ms": 1510,
+              "total_ms": 408,
+              "words": "short‑wavelength"
+            },
+            {
+              "at_ms": 1512,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1512,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1516,
+              "total_ms": 408,
+              "words": "blue"
+            },
+            {
+              "at_ms": 1516,
+              "total_ms": 408,
+              "words": "blue"
+            },
+            {
+              "at_ms": 1517,
+              "total_ms": 408,
+              "words": "light more"
+            },
+            {
+              "at_ms": 1517,
+              "total_ms": 408,
+              "words": "light more"
+            },
+            {
+              "at_ms": 1526,
+              "total_ms": 408,
+              "words": "efficiently"
+            },
+            {
+              "at_ms": 1526,
+              "total_ms": 408,
+              "words": "efficiently"
+            },
+            {
+              "at_ms": 1526,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1526,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1526,
+              "total_ms": 408,
+              "words": "than longer"
+            },
+            {
+              "at_ms": 1526,
+              "total_ms": 408,
+              "words": "than longer"
+            },
+            {
+              "at_ms": 1527,
+              "total_ms": 408,
+              "words": "wavelengths"
+            },
+            {
+              "at_ms": 1527,
+              "total_ms": 408,
+              "words": "wavelengths"
+            },
+            {
+              "at_ms": 1536,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1536,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1536,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1536,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1536,
+              "total_ms": 144,
+              "words": ""
+            },
+            {
+              "at_ms": 1536,
+              "total_ms": 144,
+              "words": ""
+            },
+            {
+              "at_ms": 1883,
+              "total_ms": 3216,
+              "words": "sending blue light in all directions toward our eyes"
+            },
+            {
+              "at_ms": 1883,
+              "total_ms": 3216,
+              "words": "sending blue light in all directions toward our eyes"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 298,
+              "text": "On it sir."
+            },
+            {
+              "at_ms": 298,
+              "text": "On it sir."
+            }
+          ],
+          "audio_pieces": 40,
+          "audio_total_ms": 20832,
+          "caption_words": 52,
+          "captions_after_stop": null,
+          "final_text": null,
+          "log": {
+            "tts": [
+              "INFO [TTS] edge audio streaming: first 120ms of audio after 238ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=2"
+            ],
+            "router": [
+              "INFO 9router: fast path succeeded via Groq in 546ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "what is compound interest",
+          "invoke": "ok",
+          "result_ms": 690,
+          "result_stream": false,
+          "result_text": "Compound interest is the earnings on both your original principal and any interest that’s already been added, so your money grows faster over time. It’s calculated by applying the interest rate to the total balance each period.",
+          "first_audio_ms": 654,
+          "answer_first_audio_ms": 2045,
+          "pieces": [
+            {
+              "at_ms": 654,
+              "total_ms": 1872,
+              "words": "On it sir"
+            },
+            {
+              "at_ms": 654,
+              "total_ms": 1872,
+              "words": "On it sir"
+            },
+            {
+              "at_ms": 2045,
+              "total_ms": 120,
+              "words": "Compound"
+            },
+            {
+              "at_ms": 2045,
+              "total_ms": 120,
+              "words": "Compound"
+            },
+            {
+              "at_ms": 2045,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2045,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2154,
+              "total_ms": 408,
+              "words": "interest"
+            },
+            {
+              "at_ms": 2154,
+              "total_ms": 408,
+              "words": "interest"
+            },
+            {
+              "at_ms": 2154,
+              "total_ms": 408,
+              "words": "is"
+            },
+            {
+              "at_ms": 2154,
+              "total_ms": 408,
+              "words": "is"
+            },
+            {
+              "at_ms": 2260,
+              "total_ms": 408,
+              "words": "the earnings"
+            },
+            {
+              "at_ms": 2260,
+              "total_ms": 408,
+              "words": "the earnings"
+            },
+            {
+              "at_ms": 2277,
+              "total_ms": 408,
+              "words": "on"
+            },
+            {
+              "at_ms": 2277,
+              "total_ms": 408,
+              "words": "on"
+            },
+            {
+              "at_ms": 2382,
+              "total_ms": 408,
+              "words": "both your"
+            },
+            {
+              "at_ms": 2382,
+              "total_ms": 408,
+              "words": "both your"
+            },
+            {
+              "at_ms": 2382,
+              "total_ms": 408,
+              "words": "original"
+            },
+            {
+              "at_ms": 2382,
+              "total_ms": 408,
+              "words": "original"
+            },
+            {
+              "at_ms": 2385,
+              "total_ms": 408,
+              "words": "principal"
+            },
+            {
+              "at_ms": 2385,
+              "total_ms": 408,
+              "words": "principal"
+            },
+            {
+              "at_ms": 2389,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2389,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2390,
+              "total_ms": 408,
+              "words": "and any"
+            },
+            {
+              "at_ms": 2390,
+              "total_ms": 408,
+              "words": "and any"
+            },
+            {
+              "at_ms": 2393,
+              "total_ms": 408,
+              "words": "interest"
+            },
+            {
+              "at_ms": 2393,
+              "total_ms": 408,
+              "words": "interest"
+            },
+            {
+              "at_ms": 2397,
+              "total_ms": 408,
+              "words": "that’s"
+            },
+            {
+              "at_ms": 2397,
+              "total_ms": 408,
+              "words": "that’s"
+            },
+            {
+              "at_ms": 2399,
+              "total_ms": 408,
+              "words": "already"
+            },
+            {
+              "at_ms": 2399,
+              "total_ms": 408,
+              "words": "already"
+            },
+            {
+              "at_ms": 2403,
+              "total_ms": 408,
+              "words": "been"
+            },
+            {
+              "at_ms": 2403,
+              "total_ms": 408,
+              "words": "been"
+            },
+            {
+              "at_ms": 2403,
+              "total_ms": 408,
+              "words": "added"
+            },
+            {
+              "at_ms": 2403,
+              "total_ms": 408,
+              "words": "added"
+            },
+            {
+              "at_ms": 2404,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2404,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2407,
+              "total_ms": 240,
+              "words": ""
+            },
+            {
+              "at_ms": 2407,
+              "total_ms": 240,
+              "words": ""
+            },
+            {
+              "at_ms": 2683,
+              "total_ms": 2592,
+              "words": "so your money grows faster over time"
+            },
+            {
+              "at_ms": 2683,
+              "total_ms": 2592,
+              "words": "so your money grows faster over time"
+            },
+            {
+              "at_ms": 2990,
+              "total_ms": 4656,
+              "words": "It’s calculated by applying the interest rate to the total balance each period"
+            },
+            {
+              "at_ms": 2990,
+              "total_ms": 4656,
+              "words": "It’s calculated by applying the interest rate to the total balance each period"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 5,
+              "text": "On it sir."
+            },
+            {
+              "at_ms": 5,
+              "text": "On it sir."
+            }
+          ],
+          "audio_pieces": 42,
+          "audio_total_ms": 32016,
+          "caption_words": 80,
+          "captions_after_stop": null,
+          "final_text": null,
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=32",
+              "INFO [TTS] edge audio streaming: first 120ms of audio after 220ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=3"
+            ],
+            "router": [
+              "INFO 9router: fast path succeeded via Groq in 652ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "explain what an API is in simple words",
+          "invoke": "ok",
+          "result_ms": 1271,
+          "result_stream": false,
+          "result_text": "An API (Application Programming Interface) is like a menu that tells one program how to request services or data from another program, so they can work together without needing to know each other's inner details.",
+          "first_audio_ms": 925,
+          "answer_first_audio_ms": 2280,
+          "pieces": [
+            {
+              "at_ms": 925,
+              "total_ms": 1872,
+              "words": "On it sir"
+            },
+            {
+              "at_ms": 925,
+              "total_ms": 1872,
+              "words": "On it sir"
+            },
+            {
+              "at_ms": 2280,
+              "total_ms": 120,
+              "words": "An"
+            },
+            {
+              "at_ms": 2280,
+              "total_ms": 120,
+              "words": "An"
+            },
+            {
+              "at_ms": 2280,
+              "total_ms": 408,
+              "words": "API"
+            },
+            {
+              "at_ms": 2280,
+              "total_ms": 408,
+              "words": "API"
+            },
+            {
+              "at_ms": 2362,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2362,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2482,
+              "total_ms": 408,
+              "words": "Application"
+            },
+            {
+              "at_ms": 2482,
+              "total_ms": 408,
+              "words": "Application"
+            },
+            {
+              "at_ms": 2607,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2607,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2608,
+              "total_ms": 408,
+              "words": "Programming"
+            },
+            {
+              "at_ms": 2608,
+              "total_ms": 408,
+              "words": "Programming"
+            },
+            {
+              "at_ms": 2611,
+              "total_ms": 408,
+              "words": "Interface"
+            },
+            {
+              "at_ms": 2611,
+              "total_ms": 408,
+              "words": "Interface"
+            },
+            {
+              "at_ms": 2612,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2612,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2620,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2620,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2620,
+              "total_ms": 408,
+              "words": "is like a menu"
+            },
+            {
+              "at_ms": 2620,
+              "total_ms": 408,
+              "words": "is like a menu"
+            },
+            {
+              "at_ms": 2622,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2622,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2624,
+              "total_ms": 408,
+              "words": "that tells"
+            },
+            {
+              "at_ms": 2624,
+              "total_ms": 408,
+              "words": "that tells"
+            },
+            {
+              "at_ms": 2627,
+              "total_ms": 408,
+              "words": "one program"
+            },
+            {
+              "at_ms": 2627,
+              "total_ms": 408,
+              "words": "one program"
+            },
+            {
+              "at_ms": 2638,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2638,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2638,
+              "total_ms": 408,
+              "words": "how to request"
+            },
+            {
+              "at_ms": 2638,
+              "total_ms": 408,
+              "words": "how to request"
+            },
+            {
+              "at_ms": 2639,
+              "total_ms": 408,
+              "words": "services"
+            },
+            {
+              "at_ms": 2639,
+              "total_ms": 408,
+              "words": "services"
+            },
+            {
+              "at_ms": 2639,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2639,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2639,
+              "total_ms": 408,
+              "words": "or"
+            },
+            {
+              "at_ms": 2639,
+              "total_ms": 408,
+              "words": "or"
+            },
+            {
+              "at_ms": 2640,
+              "total_ms": 408,
+              "words": "data from"
+            },
+            {
+              "at_ms": 2640,
+              "total_ms": 408,
+              "words": "data from"
+            },
+            {
+              "at_ms": 2642,
+              "total_ms": 408,
+              "words": "another"
+            },
+            {
+              "at_ms": 2642,
+              "total_ms": 408,
+              "words": "another"
+            },
+            {
+              "at_ms": 2645,
+              "total_ms": 408,
+              "words": "program"
+            },
+            {
+              "at_ms": 2645,
+              "total_ms": 408,
+              "words": "program"
+            },
+            {
+              "at_ms": 2646,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2646,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2654,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2654,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2655,
+              "total_ms": 72,
+              "words": ""
+            },
+            {
+              "at_ms": 2655,
+              "total_ms": 72,
+              "words": ""
+            },
+            {
+              "at_ms": 2956,
+              "total_ms": 3936,
+              "words": "so they can work together without needing to know each other's inner details"
+            },
+            {
+              "at_ms": 2956,
+              "total_ms": 3936,
+              "words": "so they can work together without needing to know each other's inner details"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 264,
+              "text": "On it sir."
+            },
+            {
+              "at_ms": 264,
+              "text": "On it sir."
+            }
+          ],
+          "audio_pieces": 52,
+          "audio_total_ms": 29952,
+          "caption_words": 76,
+          "captions_after_stop": null,
+          "final_text": null,
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=36",
+              "INFO [TTS] edge audio streaming: first 120ms of audio after 252ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=2"
+            ],
+            "router": [
+              "INFO 9router: fast path succeeded via Groq in 972ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "how many hours of sleep does an adult need",
+          "invoke": "ok",
+          "result_ms": 656,
+          "result_stream": false,
+          "result_text": "Adults generally need about 7 to 9 hours of sleep each night for optimal health and performance.",
+          "first_audio_ms": 690,
+          "answer_first_audio_ms": 690,
+          "pieces": [
+            {
+              "at_ms": 690,
+              "total_ms": 1872,
+              "words": "One moment sir"
+            },
+            {
+              "at_ms": 690,
+              "total_ms": 1872,
+              "words": "One moment sir"
+            },
+            {
+              "at_ms": 2061,
+              "total_ms": 120,
+              "words": "Adults"
+            },
+            {
+              "at_ms": 2061,
+              "total_ms": 120,
+              "words": "Adults"
+            },
+            {
+              "at_ms": 2062,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2062,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2272,
+              "total_ms": 408,
+              "words": "generally"
+            },
+            {
+              "at_ms": 2272,
+              "total_ms": 408,
+              "words": "generally"
+            },
+            {
+              "at_ms": 2272,
+              "total_ms": 408,
+              "words": "need about"
+            },
+            {
+              "at_ms": 2272,
+              "total_ms": 408,
+              "words": "need about"
+            },
+            {
+              "at_ms": 2392,
+              "total_ms": 408,
+              "words": "7 to 9 hours"
+            },
+            {
+              "at_ms": 2392,
+              "total_ms": 408,
+              "words": "7 to 9 hours"
+            },
+            {
+              "at_ms": 2392,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2392,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2401,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2401,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2401,
+              "total_ms": 408,
+              "words": "of sleep"
+            },
+            {
+              "at_ms": 2401,
+              "total_ms": 408,
+              "words": "of sleep"
+            },
+            {
+              "at_ms": 2402,
+              "total_ms": 408,
+              "words": "each"
+            },
+            {
+              "at_ms": 2402,
+              "total_ms": 408,
+              "words": "each"
+            },
+            {
+              "at_ms": 2406,
+              "total_ms": 408,
+              "words": "night"
+            },
+            {
+              "at_ms": 2406,
+              "total_ms": 408,
+              "words": "night"
+            },
+            {
+              "at_ms": 2406,
+              "total_ms": 408,
+              "words": "for optimal"
+            },
+            {
+              "at_ms": 2406,
+              "total_ms": 408,
+              "words": "for optimal"
+            },
+            {
+              "at_ms": 2407,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2407,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2412,
+              "total_ms": 408,
+              "words": "health and"
+            },
+            {
+              "at_ms": 2412,
+              "total_ms": 408,
+              "words": "health and"
+            },
+            {
+              "at_ms": 2415,
+              "total_ms": 408,
+              "words": "performance"
+            },
+            {
+              "at_ms": 2415,
+              "total_ms": 408,
+              "words": "performance"
+            },
+            {
+              "at_ms": 2415,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2415,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2418,
+              "total_ms": 384,
+              "words": ""
+            },
+            {
+              "at_ms": 2418,
+              "total_ms": 384,
+              "words": ""
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 29,
+              "text": "One moment sir."
+            },
+            {
+              "at_ms": 29,
+              "text": "One moment sir."
+            }
+          ],
+          "audio_pieces": 34,
+          "audio_total_ms": 16176,
+          "caption_words": 34,
+          "captions_after_stop": null,
+          "final_text": null,
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=40",
+              "INFO [TTS] edge audio streaming: first 120ms of audio after 265ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1"
+            ],
+            "router": [
+              "INFO 9router: fast path succeeded via Groq in 566ms"
+            ],
+            "errors": []
+          }
+        }
+      ]
+    },
+    "C_both": {
+      "patch": {
+        "streamAnswers": true,
+        "edgeAudioStream": true,
+        "voiceProvider": "edge"
+      },
+      "rows": [
+        {
+          "text": "what is the capital of australia",
+          "invoke": "ok",
+          "result_ms": 856,
+          "result_stream": true,
+          "result_text": "The capital of Australia is Canberra.",
+          "first_audio_ms": 1308,
+          "answer_first_audio_ms": 1308,
+          "pieces": [
+            {
+              "at_ms": 1308,
+              "total_ms": 120,
+              "words": "The"
+            },
+            {
+              "at_ms": 1308,
+              "total_ms": 120,
+              "words": "The"
+            },
+            {
+              "at_ms": 1379,
+              "total_ms": 408,
+              "words": "capital"
+            },
+            {
+              "at_ms": 1379,
+              "total_ms": 408,
+              "words": "capital"
+            },
+            {
+              "at_ms": 1386,
+              "total_ms": 408,
+              "words": "of Australia"
+            },
+            {
+              "at_ms": 1386,
+              "total_ms": 408,
+              "words": "of Australia"
+            },
+            {
+              "at_ms": 1386,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1386,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1386,
+              "total_ms": 408,
+              "words": "is Canberra"
+            },
+            {
+              "at_ms": 1386,
+              "total_ms": 408,
+              "words": "is Canberra"
+            },
+            {
+              "at_ms": 1391,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1391,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1391,
+              "total_ms": 312,
+              "words": ""
+            },
+            {
+              "at_ms": 1391,
+              "total_ms": 312,
+              "words": ""
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 285,
+              "text": "One moment sir."
+            },
+            {
+              "at_ms": 285,
+              "text": "One moment sir."
+            }
+          ],
+          "audio_pieces": 14,
+          "audio_total_ms": 4944,
+          "caption_words": 12,
+          "captions_after_stop": null,
+          "final_text": "The capital of Australia is Canberra.",
+          "log": {
+            "tts": [
+              "INFO [TTS] streamed answer: speaking clauses as they arrive",
+              "[SUB-PROC] SubCenter Knowledge streamed response (37 chars, request_id=8c99468be735)",
+              "INFO [TTS] edge audio streaming: first 120ms of audio after 385ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1"
+            ],
+            "router": [
+              "INFO 9router: streamed via Groq openai/gpt-oss-120b (1 clauses, first after 559ms)",
+              "[SUB-PROC] streamed answer via Groq openai/gpt-oss-120b: 1 clauses, first after 559ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "why is the sky blue",
+          "invoke": "ok",
+          "result_ms": 679,
+          "result_stream": true,
+          "result_text": "The sky looks blue because tiny air molecules scatter short‑wavelength blue light more efficiently than other colors,",
+          "first_audio_ms": 677,
+          "answer_first_audio_ms": 1999,
+          "pieces": [
+            {
+              "at_ms": 677,
+              "total_ms": 1872,
+              "words": "One moment sir"
+            },
+            {
+              "at_ms": 677,
+              "total_ms": 1872,
+              "words": "One moment sir"
+            },
+            {
+              "at_ms": 1999,
+              "total_ms": 120,
+              "words": "The"
+            },
+            {
+              "at_ms": 1999,
+              "total_ms": 120,
+              "words": "The"
+            },
+            {
+              "at_ms": 1999,
+              "total_ms": 408,
+              "words": "sky"
+            },
+            {
+              "at_ms": 1999,
+              "total_ms": 408,
+              "words": "sky"
+            },
+            {
+              "at_ms": 2094,
+              "total_ms": 408,
+              "words": "looks blue"
+            },
+            {
+              "at_ms": 2094,
+              "total_ms": 408,
+              "words": "looks blue"
+            },
+            {
+              "at_ms": 2095,
+              "total_ms": 408,
+              "words": "because"
+            },
+            {
+              "at_ms": 2095,
+              "total_ms": 408,
+              "words": "because"
+            },
+            {
+              "at_ms": 2217,
+              "total_ms": 408,
+              "words": "tiny"
+            },
+            {
+              "at_ms": 2217,
+              "total_ms": 408,
+              "words": "tiny"
+            },
+            {
+              "at_ms": 2218,
+              "total_ms": 408,
+              "words": "air"
+            },
+            {
+              "at_ms": 2218,
+              "total_ms": 408,
+              "words": "air"
+            },
+            {
+              "at_ms": 2339,
+              "total_ms": 408,
+              "words": "molecules"
+            },
+            {
+              "at_ms": 2339,
+              "total_ms": 408,
+              "words": "molecules"
+            },
+            {
+              "at_ms": 2340,
+              "total_ms": 408,
+              "words": "scatter"
+            },
+            {
+              "at_ms": 2340,
+              "total_ms": 408,
+              "words": "scatter"
+            },
+            {
+              "at_ms": 2343,
+              "total_ms": 408,
+              "words": "short‑wavelength"
+            },
+            {
+              "at_ms": 2343,
+              "total_ms": 408,
+              "words": "short‑wavelength"
+            },
+            {
+              "at_ms": 2349,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2349,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2349,
+              "total_ms": 408,
+              "words": "blue"
+            },
+            {
+              "at_ms": 2349,
+              "total_ms": 408,
+              "words": "blue"
+            },
+            {
+              "at_ms": 2350,
+              "total_ms": 408,
+              "words": "light"
+            },
+            {
+              "at_ms": 2350,
+              "total_ms": 408,
+              "words": "light"
+            },
+            {
+              "at_ms": 2355,
+              "total_ms": 408,
+              "words": "more efficiently"
+            },
+            {
+              "at_ms": 2355,
+              "total_ms": 408,
+              "words": "more efficiently"
+            },
+            {
+              "at_ms": 2357,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2357,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2359,
+              "total_ms": 408,
+              "words": "than other"
+            },
+            {
+              "at_ms": 2359,
+              "total_ms": 408,
+              "words": "than other"
+            },
+            {
+              "at_ms": 2360,
+              "total_ms": 408,
+              "words": "colors"
+            },
+            {
+              "at_ms": 2360,
+              "total_ms": 408,
+              "words": "colors"
+            },
+            {
+              "at_ms": 2364,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2364,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2366,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2366,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2723,
+              "total_ms": 4848,
+              "words": "sending blue light in all directions toward our eyes just like the shade you love"
+            },
+            {
+              "at_ms": 2723,
+              "total_ms": 4848,
+              "words": "sending blue light in all directions toward our eyes just like the shade you love"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 5,
+              "text": "One moment sir."
+            },
+            {
+              "at_ms": 5,
+              "text": "One moment sir."
+            }
+          ],
+          "audio_pieces": 40,
+          "audio_total_ms": 27552,
+          "caption_words": 70,
+          "captions_after_stop": null,
+          "final_text": "The sky looks blue because tiny air molecules scatter short‑wavelength blue light more efficiently than other colors, sending blue light in all directions toward our eyes—just like the shade you love.",
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=46",
+              "[SUB-PROC] SubCenter Knowledge streamed response (204 chars, request_id=81cbcfd25429)",
+              "INFO [TTS] streamed answer: speaking clauses as they arrive",
+              "INFO [TTS] edge audio streaming: first 120ms of audio after 228ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1"
+            ],
+            "router": [
+              "INFO 9router: streamed via Groq openai/gpt-oss-120b (2 clauses, first after 663ms)",
+              "[SUB-PROC] streamed answer via Groq openai/gpt-oss-120b: 2 clauses, first after 663ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "what is compound interest",
+          "invoke": "ok",
+          "result_ms": 708,
+          "result_stream": true,
+          "result_text": "Compound interest is the growth of your money where you earn interest on both the original amount you deposited and on any interest that’s already been added,",
+          "first_audio_ms": 1017,
+          "answer_first_audio_ms": 1017,
+          "pieces": [
+            {
+              "at_ms": 1017,
+              "total_ms": 120,
+              "words": "Compound"
+            },
+            {
+              "at_ms": 1017,
+              "total_ms": 120,
+              "words": "Compound"
+            },
+            {
+              "at_ms": 1018,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1018,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1225,
+              "total_ms": 408,
+              "words": "interest"
+            },
+            {
+              "at_ms": 1225,
+              "total_ms": 408,
+              "words": "interest"
+            },
+            {
+              "at_ms": 1225,
+              "total_ms": 408,
+              "words": "is"
+            },
+            {
+              "at_ms": 1225,
+              "total_ms": 408,
+              "words": "is"
+            },
+            {
+              "at_ms": 1349,
+              "total_ms": 408,
+              "words": "the growth"
+            },
+            {
+              "at_ms": 1349,
+              "total_ms": 408,
+              "words": "the growth"
+            },
+            {
+              "at_ms": 1349,
+              "total_ms": 408,
+              "words": "of your money"
+            },
+            {
+              "at_ms": 1349,
+              "total_ms": 408,
+              "words": "of your money"
+            },
+            {
+              "at_ms": 1349,
+              "total_ms": 408,
+              "words": "where"
+            },
+            {
+              "at_ms": 1349,
+              "total_ms": 408,
+              "words": "where"
+            },
+            {
+              "at_ms": 1350,
+              "total_ms": 408,
+              "words": "you earn"
+            },
+            {
+              "at_ms": 1350,
+              "total_ms": 408,
+              "words": "you earn"
+            },
+            {
+              "at_ms": 1354,
+              "total_ms": 408,
+              "words": "interest"
+            },
+            {
+              "at_ms": 1354,
+              "total_ms": 408,
+              "words": "interest"
+            },
+            {
+              "at_ms": 1361,
+              "total_ms": 408,
+              "words": "on both"
+            },
+            {
+              "at_ms": 1361,
+              "total_ms": 408,
+              "words": "on both"
+            },
+            {
+              "at_ms": 1362,
+              "total_ms": 408,
+              "words": "the original"
+            },
+            {
+              "at_ms": 1362,
+              "total_ms": 408,
+              "words": "the original"
+            },
+            {
+              "at_ms": 1362,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1362,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1369,
+              "total_ms": 408,
+              "words": "amount you"
+            },
+            {
+              "at_ms": 1369,
+              "total_ms": 408,
+              "words": "amount you"
+            },
+            {
+              "at_ms": 1370,
+              "total_ms": 408,
+              "words": "deposited"
+            },
+            {
+              "at_ms": 1370,
+              "total_ms": 408,
+              "words": "deposited"
+            },
+            {
+              "at_ms": 1370,
+              "total_ms": 408,
+              "words": "and"
+            },
+            {
+              "at_ms": 1370,
+              "total_ms": 408,
+              "words": "and"
+            },
+            {
+              "at_ms": 1370,
+              "total_ms": 408,
+              "words": "on"
+            },
+            {
+              "at_ms": 1370,
+              "total_ms": 408,
+              "words": "on"
+            },
+            {
+              "at_ms": 1383,
+              "total_ms": 408,
+              "words": "any"
+            },
+            {
+              "at_ms": 1383,
+              "total_ms": 408,
+              "words": "any"
+            },
+            {
+              "at_ms": 1383,
+              "total_ms": 408,
+              "words": "interest"
+            },
+            {
+              "at_ms": 1383,
+              "total_ms": 408,
+              "words": "interest"
+            },
+            {
+              "at_ms": 1383,
+              "total_ms": 408,
+              "words": "that’s"
+            },
+            {
+              "at_ms": 1383,
+              "total_ms": 408,
+              "words": "that’s"
+            },
+            {
+              "at_ms": 1385,
+              "total_ms": 408,
+              "words": "already"
+            },
+            {
+              "at_ms": 1385,
+              "total_ms": 408,
+              "words": "already"
+            },
+            {
+              "at_ms": 1386,
+              "total_ms": 408,
+              "words": "been added"
+            },
+            {
+              "at_ms": 1386,
+              "total_ms": 408,
+              "words": "been added"
+            },
+            {
+              "at_ms": 1386,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1386,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1388,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1388,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1388,
+              "total_ms": 192,
+              "words": ""
+            },
+            {
+              "at_ms": 1388,
+              "total_ms": 192,
+              "words": ""
+            },
+            {
+              "at_ms": 1654,
+              "total_ms": 2736,
+              "words": "so the balance accelerates over time"
+            },
+            {
+              "at_ms": 1654,
+              "total_ms": 2736,
+              "words": "so the balance accelerates over time"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 243,
+              "text": "Let me check that sir."
+            },
+            {
+              "at_ms": 243,
+              "text": "Let me check that sir."
+            }
+          ],
+          "audio_pieces": 50,
+          "audio_total_ms": 24048,
+          "caption_words": 66,
+          "captions_after_stop": null,
+          "final_text": "Compound interest is the growth of your money where you earn interest on both the original amount you deposited and on any interest that’s already been added, so the balance accelerates over time.",
+          "log": {
+            "tts": [
+              "INFO [TTS] streamed answer: speaking clauses as they arrive",
+              "[SUB-PROC] SubCenter Knowledge streamed response (198 chars, request_id=d919193ab626)",
+              "INFO [TTS] edge audio streaming: first 120ms of audio after 255ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1"
+            ],
+            "router": [
+              "INFO 9router: streamed via Groq openai/gpt-oss-120b (2 clauses, first after 455ms)",
+              "[SUB-PROC] streamed answer via Groq openai/gpt-oss-120b: 2 clauses, first after 455ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "explain what an API is in simple words",
+          "invoke": "ok",
+          "result_ms": 382,
+          "result_stream": true,
+          "result_text": "An API is a set of rules that lets one software program ask another for data or services, like a menu that tells you what you can order and how to get it.",
+          "first_audio_ms": 691,
+          "answer_first_audio_ms": 691,
+          "pieces": [
+            {
+              "at_ms": 691,
+              "total_ms": 120,
+              "words": "An"
+            },
+            {
+              "at_ms": 691,
+              "total_ms": 120,
+              "words": "An"
+            },
+            {
+              "at_ms": 691,
+              "total_ms": 408,
+              "words": "API"
+            },
+            {
+              "at_ms": 691,
+              "total_ms": 408,
+              "words": "API"
+            },
+            {
+              "at_ms": 893,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 893,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 893,
+              "total_ms": 408,
+              "words": "is a"
+            },
+            {
+              "at_ms": 893,
+              "total_ms": 408,
+              "words": "is a"
+            },
+            {
+              "at_ms": 1012,
+              "total_ms": 408,
+              "words": "set of rules"
+            },
+            {
+              "at_ms": 1012,
+              "total_ms": 408,
+              "words": "set of rules"
+            },
+            {
+              "at_ms": 1012,
+              "total_ms": 408,
+              "words": "that"
+            },
+            {
+              "at_ms": 1012,
+              "total_ms": 408,
+              "words": "that"
+            },
+            {
+              "at_ms": 1015,
+              "total_ms": 408,
+              "words": "lets one"
+            },
+            {
+              "at_ms": 1015,
+              "total_ms": 408,
+              "words": "lets one"
+            },
+            {
+              "at_ms": 1017,
+              "total_ms": 408,
+              "words": "software"
+            },
+            {
+              "at_ms": 1017,
+              "total_ms": 408,
+              "words": "software"
+            },
+            {
+              "at_ms": 1022,
+              "total_ms": 408,
+              "words": "program"
+            },
+            {
+              "at_ms": 1022,
+              "total_ms": 408,
+              "words": "program"
+            },
+            {
+              "at_ms": 1028,
+              "total_ms": 408,
+              "words": "ask"
+            },
+            {
+              "at_ms": 1028,
+              "total_ms": 408,
+              "words": "ask"
+            },
+            {
+              "at_ms": 1028,
+              "total_ms": 408,
+              "words": "another"
+            },
+            {
+              "at_ms": 1028,
+              "total_ms": 408,
+              "words": "another"
+            },
+            {
+              "at_ms": 1029,
+              "total_ms": 408,
+              "words": "for"
+            },
+            {
+              "at_ms": 1029,
+              "total_ms": 408,
+              "words": "for"
+            },
+            {
+              "at_ms": 1030,
+              "total_ms": 408,
+              "words": "data"
+            },
+            {
+              "at_ms": 1030,
+              "total_ms": 408,
+              "words": "data"
+            },
+            {
+              "at_ms": 1034,
+              "total_ms": 408,
+              "words": "or services"
+            },
+            {
+              "at_ms": 1034,
+              "total_ms": 408,
+              "words": "or services"
+            },
+            {
+              "at_ms": 1036,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1036,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1040,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1040,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1047,
+              "total_ms": 408,
+              "words": "like a menu"
+            },
+            {
+              "at_ms": 1047,
+              "total_ms": 408,
+              "words": "like a menu"
+            },
+            {
+              "at_ms": 1048,
+              "total_ms": 408,
+              "words": "that"
+            },
+            {
+              "at_ms": 1048,
+              "total_ms": 408,
+              "words": "that"
+            },
+            {
+              "at_ms": 1051,
+              "total_ms": 408,
+              "words": "tells you"
+            },
+            {
+              "at_ms": 1051,
+              "total_ms": 408,
+              "words": "tells you"
+            },
+            {
+              "at_ms": 1051,
+              "total_ms": 408,
+              "words": "what you can"
+            },
+            {
+              "at_ms": 1051,
+              "total_ms": 408,
+              "words": "what you can"
+            },
+            {
+              "at_ms": 1053,
+              "total_ms": 408,
+              "words": "order"
+            },
+            {
+              "at_ms": 1053,
+              "total_ms": 408,
+              "words": "order"
+            },
+            {
+              "at_ms": 1058,
+              "total_ms": 408,
+              "words": "and"
+            },
+            {
+              "at_ms": 1058,
+              "total_ms": 408,
+              "words": "and"
+            },
+            {
+              "at_ms": 1059,
+              "total_ms": 408,
+              "words": "how to get"
+            },
+            {
+              "at_ms": 1059,
+              "total_ms": 408,
+              "words": "how to get"
+            },
+            {
+              "at_ms": 1062,
+              "total_ms": 408,
+              "words": "it"
+            },
+            {
+              "at_ms": 1062,
+              "total_ms": 408,
+              "words": "it"
+            },
+            {
+              "at_ms": 1065,
+              "total_ms": 336,
+              "words": ""
+            },
+            {
+              "at_ms": 1065,
+              "total_ms": 336,
+              "words": ""
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 6,
+              "text": "Working on it sir."
+            },
+            {
+              "at_ms": 6,
+              "text": "Working on it sir."
+            }
+          ],
+          "audio_pieces": 50,
+          "audio_total_ms": 19680,
+          "caption_words": 66,
+          "captions_after_stop": null,
+          "final_text": "An API is a set of rules that lets one software program ask another for data or services, like a menu that tells you what you can order and how to get it.",
+          "log": {
+            "tts": [
+              "INFO [TTS] streamed answer: speaking clauses as they arrive",
+              "[SUB-PROC] SubCenter Knowledge streamed response (154 chars, request_id=899c64b51b8a)",
+              "INFO [TTS] edge audio streaming: first 120ms of audio after 256ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1"
+            ],
+            "router": [
+              "INFO 9router: streamed via Groq openai/gpt-oss-120b (1 clauses, first after 369ms)",
+              "[SUB-PROC] streamed answer via Groq openai/gpt-oss-120b: 1 clauses, first after 369ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "how many hours of sleep does an adult need",
+          "invoke": "ok",
+          "result_ms": 800,
+          "result_stream": true,
+          "result_text": "Adults typically need about 7 to 9 hours of sleep each night for optimal health and functioning.",
+          "first_audio_ms": 1089,
+          "answer_first_audio_ms": 1089,
+          "pieces": [
+            {
+              "at_ms": 1089,
+              "total_ms": 120,
+              "words": "Adults"
+            },
+            {
+              "at_ms": 1089,
+              "total_ms": 120,
+              "words": "Adults"
+            },
+            {
+              "at_ms": 1089,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1089,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1306,
+              "total_ms": 408,
+              "words": "typically"
+            },
+            {
+              "at_ms": 1306,
+              "total_ms": 408,
+              "words": "typically"
+            },
+            {
+              "at_ms": 1306,
+              "total_ms": 408,
+              "words": "need"
+            },
+            {
+              "at_ms": 1306,
+              "total_ms": 408,
+              "words": "need"
+            },
+            {
+              "at_ms": 1314,
+              "total_ms": 408,
+              "words": "about 7 to 9 hours"
+            },
+            {
+              "at_ms": 1314,
+              "total_ms": 408,
+              "words": "about 7 to 9 hours"
+            },
+            {
+              "at_ms": 1314,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1314,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1436,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1436,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1437,
+              "total_ms": 408,
+              "words": "of sleep"
+            },
+            {
+              "at_ms": 1437,
+              "total_ms": 408,
+              "words": "of sleep"
+            },
+            {
+              "at_ms": 1437,
+              "total_ms": 408,
+              "words": "each"
+            },
+            {
+              "at_ms": 1437,
+              "total_ms": 408,
+              "words": "each"
+            },
+            {
+              "at_ms": 1441,
+              "total_ms": 408,
+              "words": "night"
+            },
+            {
+              "at_ms": 1441,
+              "total_ms": 408,
+              "words": "night"
+            },
+            {
+              "at_ms": 1442,
+              "total_ms": 408,
+              "words": "for"
+            },
+            {
+              "at_ms": 1442,
+              "total_ms": 408,
+              "words": "for"
+            },
+            {
+              "at_ms": 1444,
+              "total_ms": 408,
+              "words": "optimal"
+            },
+            {
+              "at_ms": 1444,
+              "total_ms": 408,
+              "words": "optimal"
+            },
+            {
+              "at_ms": 1451,
+              "total_ms": 408,
+              "words": "health and"
+            },
+            {
+              "at_ms": 1451,
+              "total_ms": 408,
+              "words": "health and"
+            },
+            {
+              "at_ms": 1451,
+              "total_ms": 408,
+              "words": "functioning"
+            },
+            {
+              "at_ms": 1451,
+              "total_ms": 408,
+              "words": "functioning"
+            },
+            {
+              "at_ms": 1456,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1456,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1457,
+              "total_ms": 288,
+              "words": ""
+            },
+            {
+              "at_ms": 1457,
+              "total_ms": 288,
+              "words": ""
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 259,
+              "text": "Right away sir."
+            },
+            {
+              "at_ms": 259,
+              "text": "Right away sir."
+            }
+          ],
+          "audio_pieces": 32,
+          "audio_total_ms": 12240,
+          "caption_words": 28,
+          "captions_after_stop": null,
+          "final_text": "Adults typically need about 7 to 9 hours of sleep each night for optimal health and functioning.",
+          "log": {
+            "tts": [
+              "INFO [TTS] streamed answer: speaking clauses as they arrive",
+              "[SUB-PROC] SubCenter Knowledge streamed response (96 chars, request_id=96e4b8f3577a)",
+              "INFO [TTS] edge audio streaming: first 120ms of audio after 241ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1"
+            ],
+            "router": [
+              "INFO 9router: streamed via Groq openai/gpt-oss-120b (1 clauses, first after 534ms)",
+              "[SUB-PROC] streamed answer via Groq openai/gpt-oss-120b: 1 clauses, first after 534ms"
+            ],
+            "errors": []
+          }
+        }
+      ]
+    },
+    "D_short_local_replies": {
+      "patch": {
+        "streamAnswers": true,
+        "edgeAudioStream": true,
+        "voiceProvider": "edge"
+      },
+      "rows": [
+        {
+          "text": "hello",
+          "invoke": "ok",
+          "result_ms": null,
+          "result_stream": false,
+          "result_text": null,
+          "first_audio_ms": null,
+          "answer_first_audio_ms": null,
+          "pieces": [],
+          "acks": [],
+          "audio_pieces": 0,
+          "audio_total_ms": 0,
+          "caption_words": 0,
+          "captions_after_stop": null,
+          "final_text": null,
+          "log": {
+            "tts": [],
+            "router": [],
+            "errors": []
+          }
+        },
+        {
+          "text": "thank you",
+          "invoke": "ok",
+          "result_ms": null,
+          "result_stream": false,
+          "result_text": null,
+          "first_audio_ms": null,
+          "answer_first_audio_ms": null,
+          "pieces": [],
+          "acks": [],
+          "audio_pieces": 0,
+          "audio_total_ms": 0,
+          "caption_words": 0,
+          "captions_after_stop": null,
+          "final_text": null,
+          "log": {
+            "tts": [],
+            "router": [],
+            "errors": []
+          }
+        }
+      ]
+    },
+    "E_stop_mid_answer": {
+      "patch": {
+        "streamAnswers": true,
+        "edgeAudioStream": true,
+        "voiceProvider": "edge"
+      },
+      "rows": [
+        {
+          "text": "explain in detail, in at least eight sentences, how the internet routes a message across the world",
+          "invoke": "ok",
+          "result_ms": 1232,
+          "result_stream": true,
+          "result_text": "When you send data, your device breaks it into packets that travel through local routers to your ISP,",
+          "first_audio_ms": 1212,
+          "answer_first_audio_ms": 3265,
+          "pieces": [
+            {
+              "at_ms": 1212,
+              "total_ms": 1872,
+              "words": "Working on it sir"
+            },
+            {
+              "at_ms": 1212,
+              "total_ms": 1872,
+              "words": "Working on it sir"
+            },
+            {
+              "at_ms": 3265,
+              "total_ms": 120,
+              "words": "When"
+            },
+            {
+              "at_ms": 3266,
+              "total_ms": 120,
+              "words": "When"
+            },
+            {
+              "at_ms": 3266,
+              "total_ms": 408,
+              "words": "you send"
+            },
+            {
+              "at_ms": 3266,
+              "total_ms": 408,
+              "words": "you send"
+            },
+            {
+              "at_ms": 3323,
+              "total_ms": 408,
+              "words": "data"
+            },
+            {
+              "at_ms": 3323,
+              "total_ms": 408,
+              "words": "data"
+            },
+            {
+              "at_ms": 3323,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 3323,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 3324,
+              "total_ms": 408,
+              "words": "your device"
+            },
+            {
+              "at_ms": 3324,
+              "total_ms": 408,
+              "words": "your device"
+            },
+            {
+              "at_ms": 3325,
+              "total_ms": 408,
+              "words": "breaks"
+            },
+            {
+              "at_ms": 3325,
+              "total_ms": 408,
+              "words": "breaks"
+            },
+            {
+              "at_ms": 3330,
+              "total_ms": 408,
+              "words": "it into"
+            },
+            {
+              "at_ms": 3330,
+              "total_ms": 408,
+              "words": "it into"
+            },
+            {
+              "at_ms": 3330,
+              "total_ms": 408,
+              "words": "packets"
+            },
+            {
+              "at_ms": 3330,
+              "total_ms": 408,
+              "words": "packets"
+            },
+            {
+              "at_ms": 3332,
+              "total_ms": 408,
+              "words": "that"
+            },
+            {
+              "at_ms": 3332,
+              "total_ms": 408,
+              "words": "that"
+            },
+            {
+              "at_ms": 3358,
+              "total_ms": 408,
+              "words": "travel"
+            },
+            {
+              "at_ms": 3358,
+              "total_ms": 408,
+              "words": "travel"
+            },
+            {
+              "at_ms": 3358,
+              "total_ms": 408,
+              "words": "through"
+            },
+            {
+              "at_ms": 3358,
+              "total_ms": 408,
+              "words": "through"
+            },
+            {
+              "at_ms": 3358,
+              "total_ms": 408,
+              "words": "local"
+            },
+            {
+              "at_ms": 3358,
+              "total_ms": 408,
+              "words": "local"
+            },
+            {
+              "at_ms": 3385,
+              "total_ms": 408,
+              "words": "routers"
+            },
+            {
+              "at_ms": 3385,
+              "total_ms": 408,
+              "words": "routers"
+            },
+            {
+              "at_ms": 3385,
+              "total_ms": 408,
+              "words": "to your ISP"
+            },
+            {
+              "at_ms": 3385,
+              "total_ms": 408,
+              "words": "to your ISP"
+            },
+            {
+              "at_ms": 3386,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 3386,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 3391,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 3391,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 3391,
+              "total_ms": 240,
+              "words": ""
+            },
+            {
+              "at_ms": 3391,
+              "total_ms": 240,
+              "words": ""
+            },
+            {
+              "at_ms": 3940,
+              "total_ms": 10128,
+              "words": "then across regional and international backbone networks using protocols like BGP to find the best path often hopping through multiple autonomous systems"
+            },
+            {
+              "at_ms": 3940,
+              "total_ms": 10128,
+              "words": "then across regional and international backbone networks using protocols like BGP to find the best path often hopping through multiple autonomous systems"
+            },
+            {
+              "at_ms": 4353,
+              "total_ms": 10800,
+              "words": "Each router reads the packet’s destination IP forwards it toward the next hop and eventually the packets reassemble at the recipient’s device completing the global journey"
+            },
+            {
+              "at_ms": 4353,
+              "total_ms": 10800,
+              "words": "Each router reads the packet’s destination IP forwards it toward the next hop and eventually the packets reassemble at the recipient’s device completing the global journey"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 543,
+              "text": "Working on it sir."
+            },
+            {
+              "at_ms": 543,
+              "text": "Working on it sir."
+            }
+          ],
+          "audio_pieces": 40,
+          "audio_total_ms": 58560,
+          "caption_words": 140,
+          "captions_after_stop": 38,
+          "final_text": "When you send data, your device breaks it into packets that travel through local routers to your ISP, then across regional and international backbone networks using protocols like BGP to find the best path, often hopping through multiple autonomous systems. Each router reads the packet’s destination IP, forwards it toward the next hop, and eventually the packets reassemble at the recipient’s device, completing the global journey.",
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=56",
+              "[SUB-PROC] SubCenter Knowledge streamed response (437 chars, request_id=c04bb5444ed1)",
+              "INFO [TTS] streamed answer: speaking clauses as they arrive",
+              "INFO [TTS] edge audio streaming: first 120ms of audio after 971ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1"
+            ],
+            "router": [
+              "INFO 9router: streamed via Groq openai/gpt-oss-120b (3 clauses, first after 653ms)",
+              "[SUB-PROC] streamed answer via Groq openai/gpt-oss-120b: 3 clauses, first after 653ms"
+            ],
+            "errors": []
+          }
+        }
+      ]
+    },
+    "F_groq_voice_falls_to_edge": {
+      "patch": {
+        "streamAnswers": true,
+        "edgeAudioStream": true,
+        "voiceProvider": "groq"
+      },
+      "rows": [
+        {
+          "text": "what is the capital of australia",
+          "invoke": "ok",
+          "result_ms": 443,
+          "result_stream": true,
+          "result_text": "The capital of Australia is Canberra.",
+          "first_audio_ms": 749,
+          "answer_first_audio_ms": 749,
+          "pieces": [
+            {
+              "at_ms": 749,
+              "total_ms": 120,
+              "words": "The"
+            },
+            {
+              "at_ms": 749,
+              "total_ms": 120,
+              "words": "The"
+            },
+            {
+              "at_ms": 749,
+              "total_ms": 408,
+              "words": "capital"
+            },
+            {
+              "at_ms": 749,
+              "total_ms": 408,
+              "words": "capital"
+            },
+            {
+              "at_ms": 826,
+              "total_ms": 408,
+              "words": "of Australia"
+            },
+            {
+              "at_ms": 826,
+              "total_ms": 408,
+              "words": "of Australia"
+            },
+            {
+              "at_ms": 827,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 827,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 832,
+              "total_ms": 408,
+              "words": "is Canberra"
+            },
+            {
+              "at_ms": 832,
+              "total_ms": 408,
+              "words": "is Canberra"
+            },
+            {
+              "at_ms": 835,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 835,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 835,
+              "total_ms": 312,
+              "words": ""
+            },
+            {
+              "at_ms": 835,
+              "total_ms": 312,
+              "words": ""
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 3,
+              "text": "Working on it sir."
+            },
+            {
+              "at_ms": 3,
+              "text": "Working on it sir."
+            }
+          ],
+          "audio_pieces": 14,
+          "audio_total_ms": 4944,
+          "caption_words": 12,
+          "captions_after_stop": null,
+          "final_text": "The capital of Australia is Canberra.",
+          "log": {
+            "tts": [
+              "INFO [TTS] streamed answer: speaking clauses as they arrive",
+              "[SUB-PROC] SubCenter Knowledge streamed response (37 chars, request_id=f790767b24f9)",
+              "WARN [TTS] chosen voice Groq failed (the account must accept this voice model's terms first (Groq: console.groq.com)); speaking with Edge",
+              "INFO [TTS] edge audio streaming: first 120ms of audio after 181ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1"
+            ],
+            "router": [
+              "INFO 9router: streamed via Groq openai/gpt-oss-120b (1 clauses, first after 429ms)",
+              "[SUB-PROC] streamed answer via Groq openai/gpt-oss-120b: 1 clauses, first after 429ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "why is the sky blue",
+          "invoke": "ok",
+          "result_ms": 426,
+          "result_stream": true,
+          "result_text": "The sky appears blue because molecules in the atmosphere scatter short‑wavelength blue light more efficiently than longer wavelengths,",
+          "first_audio_ms": 748,
+          "answer_first_audio_ms": 748,
+          "pieces": [
+            {
+              "at_ms": 748,
+              "total_ms": 120,
+              "words": "The"
+            },
+            {
+              "at_ms": 748,
+              "total_ms": 120,
+              "words": "The"
+            },
+            {
+              "at_ms": 748,
+              "total_ms": 408,
+              "words": "sky appears"
+            },
+            {
+              "at_ms": 748,
+              "total_ms": 408,
+              "words": "sky appears"
+            },
+            {
+              "at_ms": 863,
+              "total_ms": 408,
+              "words": "blue"
+            },
+            {
+              "at_ms": 863,
+              "total_ms": 408,
+              "words": "blue"
+            },
+            {
+              "at_ms": 863,
+              "total_ms": 408,
+              "words": "because"
+            },
+            {
+              "at_ms": 863,
+              "total_ms": 408,
+              "words": "because"
+            },
+            {
+              "at_ms": 988,
+              "total_ms": 408,
+              "words": "molecules"
+            },
+            {
+              "at_ms": 988,
+              "total_ms": 408,
+              "words": "molecules"
+            },
+            {
+              "at_ms": 988,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 988,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1079,
+              "total_ms": 408,
+              "words": "in the atmosphere"
+            },
+            {
+              "at_ms": 1079,
+              "total_ms": 408,
+              "words": "in the atmosphere"
+            },
+            {
+              "at_ms": 1079,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1079,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1081,
+              "total_ms": 408,
+              "words": "scatter"
+            },
+            {
+              "at_ms": 1081,
+              "total_ms": 408,
+              "words": "scatter"
+            },
+            {
+              "at_ms": 1082,
+              "total_ms": 408,
+              "words": "short‑wavelength"
+            },
+            {
+              "at_ms": 1082,
+              "total_ms": 408,
+              "words": "short‑wavelength"
+            },
+            {
+              "at_ms": 1084,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1084,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1085,
+              "total_ms": 408,
+              "words": "blue"
+            },
+            {
+              "at_ms": 1085,
+              "total_ms": 408,
+              "words": "blue"
+            },
+            {
+              "at_ms": 1087,
+              "total_ms": 408,
+              "words": "light more"
+            },
+            {
+              "at_ms": 1087,
+              "total_ms": 408,
+              "words": "light more"
+            },
+            {
+              "at_ms": 1090,
+              "total_ms": 408,
+              "words": "efficiently"
+            },
+            {
+              "at_ms": 1090,
+              "total_ms": 408,
+              "words": "efficiently"
+            },
+            {
+              "at_ms": 1091,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1091,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1091,
+              "total_ms": 408,
+              "words": "than longer"
+            },
+            {
+              "at_ms": 1091,
+              "total_ms": 408,
+              "words": "than longer"
+            },
+            {
+              "at_ms": 1096,
+              "total_ms": 408,
+              "words": "wavelengths"
+            },
+            {
+              "at_ms": 1096,
+              "total_ms": 408,
+              "words": "wavelengths"
+            },
+            {
+              "at_ms": 1096,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1096,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1097,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1097,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1098,
+              "total_ms": 120,
+              "words": ""
+            },
+            {
+              "at_ms": 1098,
+              "total_ms": 120,
+              "words": ""
+            },
+            {
+              "at_ms": 1353,
+              "total_ms": 3216,
+              "words": "sending blue light in all directions toward our eyes"
+            },
+            {
+              "at_ms": 1353,
+              "total_ms": 3216,
+              "words": "sending blue light in all directions toward our eyes"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 5,
+              "text": "Working on it sir."
+            },
+            {
+              "at_ms": 5,
+              "text": "Working on it sir."
+            }
+          ],
+          "audio_pieces": 42,
+          "audio_total_ms": 21600,
+          "caption_words": 54,
+          "captions_after_stop": null,
+          "final_text": "The sky appears blue because molecules in the atmosphere scatter short‑wavelength blue light more efficiently than longer wavelengths, sending blue light in all directions toward our eyes.",
+          "log": {
+            "tts": [
+              "INFO [TTS] streamed answer: speaking clauses as they arrive",
+              "[SUB-PROC] SubCenter Knowledge streamed response (190 chars, request_id=6dc5da01b5ff)",
+              "INFO [TTS] edge audio streaming: first 120ms of audio after 264ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1"
+            ],
+            "router": [
+              "INFO 9router: streamed via Groq openai/gpt-oss-120b (2 clauses, first after 408ms)",
+              "[SUB-PROC] streamed answer via Groq openai/gpt-oss-120b: 2 clauses, first after 408ms"
+            ],
+            "errors": []
+          }
+        }
+      ]
+    },
+    "G_elevenlabs_without_key": {
+      "patch": {
+        "streamAnswers": true,
+        "edgeAudioStream": true,
+        "voiceProvider": "elevenlabs"
+      },
+      "rows": [
+        {
+          "text": "what is the capital of australia",
+          "invoke": "ok",
+          "result_ms": 563,
+          "result_stream": true,
+          "result_text": "The capital of Australia is Canberra, a planned city located in the Australian Capital Territory.",
+          "first_audio_ms": 1068,
+          "answer_first_audio_ms": 1068,
+          "pieces": [
+            {
+              "at_ms": 1068,
+              "total_ms": 120,
+              "words": "The"
+            },
+            {
+              "at_ms": 1068,
+              "total_ms": 120,
+              "words": "The"
+            },
+            {
+              "at_ms": 1068,
+              "total_ms": 408,
+              "words": "capital"
+            },
+            {
+              "at_ms": 1068,
+              "total_ms": 408,
+              "words": "capital"
+            },
+            {
+              "at_ms": 1152,
+              "total_ms": 408,
+              "words": "of Australia"
+            },
+            {
+              "at_ms": 1152,
+              "total_ms": 408,
+              "words": "of Australia"
+            },
+            {
+              "at_ms": 1152,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1152,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1155,
+              "total_ms": 408,
+              "words": "is Canberra"
+            },
+            {
+              "at_ms": 1155,
+              "total_ms": 408,
+              "words": "is Canberra"
+            },
+            {
+              "at_ms": 1155,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1155,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1161,
+              "total_ms": 408,
+              "words": "a"
+            },
+            {
+              "at_ms": 1161,
+              "total_ms": 408,
+              "words": "a"
+            },
+            {
+              "at_ms": 1164,
+              "total_ms": 408,
+              "words": "planned"
+            },
+            {
+              "at_ms": 1164,
+              "total_ms": 408,
+              "words": "planned"
+            },
+            {
+              "at_ms": 1166,
+              "total_ms": 408,
+              "words": "city located"
+            },
+            {
+              "at_ms": 1166,
+              "total_ms": 408,
+              "words": "city located"
+            },
+            {
+              "at_ms": 1174,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1174,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1174,
+              "total_ms": 408,
+              "words": "in the Australian"
+            },
+            {
+              "at_ms": 1174,
+              "total_ms": 408,
+              "words": "in the Australian"
+            },
+            {
+              "at_ms": 1177,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1177,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1186,
+              "total_ms": 408,
+              "words": "Capital"
+            },
+            {
+              "at_ms": 1186,
+              "total_ms": 408,
+              "words": "Capital"
+            },
+            {
+              "at_ms": 1186,
+              "total_ms": 408,
+              "words": "Territory"
+            },
+            {
+              "at_ms": 1186,
+              "total_ms": 408,
+              "words": "Territory"
+            },
+            {
+              "at_ms": 1189,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1189,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1191,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1191,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1193,
+              "total_ms": 216,
+              "words": ""
+            },
+            {
+              "at_ms": 1193,
+              "total_ms": 216,
+              "words": ""
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 226,
+              "text": "Working on it sir."
+            },
+            {
+              "at_ms": 226,
+              "text": "Working on it sir."
+            }
+          ],
+          "audio_pieces": 34,
+          "audio_total_ms": 12912,
+          "caption_words": 30,
+          "captions_after_stop": null,
+          "final_text": "The capital of Australia is Canberra, a planned city located in the Australian Capital Territory.",
+          "log": {
+            "tts": [
+              "INFO [TTS] streamed answer: speaking clauses as they arrive",
+              "[SUB-PROC] SubCenter Knowledge streamed response (97 chars, request_id=3805be5f74a4)",
+              "INFO [TTS] edge audio streaming: first 120ms of audio after 435ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1"
+            ],
+            "router": [
+              "INFO 9router: streamed via Groq openai/gpt-oss-120b (1 clauses, first after 324ms)",
+              "[SUB-PROC] streamed answer via Groq openai/gpt-oss-120b: 1 clauses, first after 324ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "why is the sky blue",
+          "invoke": "ok",
+          "result_ms": 666,
+          "result_stream": true,
+          "result_text": "The sky looks blue because tiny air molecules scatter sunlight, and they scatter the short‑wavelength blue light more efficiently than the longer red wavelengths,",
+          "first_audio_ms": 654,
+          "answer_first_audio_ms": 1992,
+          "pieces": [
+            {
+              "at_ms": 654,
+              "total_ms": 1872,
+              "words": "Right away sir"
+            },
+            {
+              "at_ms": 654,
+              "total_ms": 1872,
+              "words": "Right away sir"
+            },
+            {
+              "at_ms": 1992,
+              "total_ms": 120,
+              "words": "The"
+            },
+            {
+              "at_ms": 1992,
+              "total_ms": 120,
+              "words": "The"
+            },
+            {
+              "at_ms": 1992,
+              "total_ms": 408,
+              "words": "sky looks"
+            },
+            {
+              "at_ms": 1992,
+              "total_ms": 408,
+              "words": "sky looks"
+            },
+            {
+              "at_ms": 2213,
+              "total_ms": 408,
+              "words": "blue"
+            },
+            {
+              "at_ms": 2213,
+              "total_ms": 408,
+              "words": "blue"
+            },
+            {
+              "at_ms": 2213,
+              "total_ms": 408,
+              "words": "because"
+            },
+            {
+              "at_ms": 2213,
+              "total_ms": 408,
+              "words": "because"
+            },
+            {
+              "at_ms": 2225,
+              "total_ms": 408,
+              "words": "tiny"
+            },
+            {
+              "at_ms": 2225,
+              "total_ms": 408,
+              "words": "tiny"
+            },
+            {
+              "at_ms": 2226,
+              "total_ms": 408,
+              "words": "air molecules"
+            },
+            {
+              "at_ms": 2226,
+              "total_ms": 408,
+              "words": "air molecules"
+            },
+            {
+              "at_ms": 2355,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2355,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2355,
+              "total_ms": 408,
+              "words": "scatter"
+            },
+            {
+              "at_ms": 2355,
+              "total_ms": 408,
+              "words": "scatter"
+            },
+            {
+              "at_ms": 2356,
+              "total_ms": 408,
+              "words": "sunlight"
+            },
+            {
+              "at_ms": 2356,
+              "total_ms": 408,
+              "words": "sunlight"
+            },
+            {
+              "at_ms": 2360,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2360,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2361,
+              "total_ms": 408,
+              "words": "and they scatter"
+            },
+            {
+              "at_ms": 2361,
+              "total_ms": 408,
+              "words": "and they scatter"
+            },
+            {
+              "at_ms": 2361,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2361,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2369,
+              "total_ms": 408,
+              "words": "the short‑wavelength"
+            },
+            {
+              "at_ms": 2369,
+              "total_ms": 408,
+              "words": "the short‑wavelength"
+            },
+            {
+              "at_ms": 2369,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2369,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2372,
+              "total_ms": 408,
+              "words": "blue light"
+            },
+            {
+              "at_ms": 2372,
+              "total_ms": 408,
+              "words": "blue light"
+            },
+            {
+              "at_ms": 2372,
+              "total_ms": 408,
+              "words": "more efficiently"
+            },
+            {
+              "at_ms": 2372,
+              "total_ms": 408,
+              "words": "more efficiently"
+            },
+            {
+              "at_ms": 2381,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2381,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2381,
+              "total_ms": 408,
+              "words": "than the"
+            },
+            {
+              "at_ms": 2381,
+              "total_ms": 408,
+              "words": "than the"
+            },
+            {
+              "at_ms": 2391,
+              "total_ms": 408,
+              "words": "longer"
+            },
+            {
+              "at_ms": 2391,
+              "total_ms": 408,
+              "words": "longer"
+            },
+            {
+              "at_ms": 2391,
+              "total_ms": 408,
+              "words": "red wavelengths"
+            },
+            {
+              "at_ms": 2391,
+              "total_ms": 408,
+              "words": "red wavelengths"
+            },
+            {
+              "at_ms": 2392,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2392,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2397,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2397,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2401,
+              "total_ms": 216,
+              "words": ""
+            },
+            {
+              "at_ms": 2401,
+              "total_ms": 216,
+              "words": ""
+            },
+            {
+              "at_ms": 2665,
+              "total_ms": 3216,
+              "words": "sending blue light in all directions toward our eyes"
+            },
+            {
+              "at_ms": 2665,
+              "total_ms": 3216,
+              "words": "sending blue light in all directions toward our eyes"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 3,
+              "text": "Right away sir."
+            },
+            {
+              "at_ms": 3,
+              "text": "Right away sir."
+            }
+          ],
+          "audio_pieces": 50,
+          "audio_total_ms": 27984,
+          "caption_words": 72,
+          "captions_after_stop": null,
+          "final_text": "The sky looks blue because tiny air molecules scatter sunlight, and they scatter the short‑wavelength blue light more efficiently than the longer red wavelengths, sending blue light in all directions toward our eyes.",
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=66",
+              "[SUB-PROC] SubCenter Knowledge streamed response (218 chars, request_id=7526fd05dd5b)",
+              "INFO [TTS] streamed answer: speaking clauses as they arrive",
+              "INFO [TTS] edge audio streaming: first 120ms of audio after 250ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1"
+            ],
+            "router": [
+              "INFO 9router: streamed via Groq openai/gpt-oss-120b (2 clauses, first after 648ms)",
+              "[SUB-PROC] streamed answer via Groq openai/gpt-oss-120b: 2 clauses, first after 648ms"
+            ],
+            "errors": []
+          }
+        }
+      ]
+    },
+    "H_local_kokoro_voice": {
+      "patch": {
+        "streamAnswers": true,
+        "edgeAudioStream": true,
+        "voiceProvider": "kokoro"
+      },
+      "rows": [
+        {
+          "text": "what is the capital of australia",
+          "invoke": "ok",
+          "result_ms": 728,
+          "result_stream": true,
+          "result_text": "The capital of Australia is Canberra, situated in the Australian Capital Territory.",
+          "first_audio_ms": null,
+          "answer_first_audio_ms": null,
+          "pieces": [],
+          "acks": [
+            {
+              "at_ms": 222,
+              "text": "Working on it sir."
+            },
+            {
+              "at_ms": 222,
+              "text": "Working on it sir."
+            }
+          ],
+          "audio_pieces": 0,
+          "audio_total_ms": 0,
+          "caption_words": 0,
+          "captions_after_stop": null,
+          "final_text": "The capital of Australia is Canberra, situated in the Australian Capital Territory.",
+          "log": {
+            "tts": [
+              "INFO [TTS] streamed answer: speaking clauses as they arrive",
+              "[SUB-PROC] SubCenter Knowledge streamed response (83 chars, request_id=d4f7c11473ee)",
+              "INFO [TTS] engine=the local Kokoro voice voice=- (7762ms)",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1"
+            ],
+            "router": [
+              "INFO 9router: streamed via Groq openai/gpt-oss-120b (1 clauses, first after 495ms)",
+              "[SUB-PROC] streamed answer via Groq openai/gpt-oss-120b: 1 clauses, first after 495ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "why is the sky blue",
+          "invoke": "ok",
+          "result_ms": 737,
+          "result_stream": true,
+          "result_text": "The sky looks blue because tiny air molecules scatter sunlight, and they scatter the short‑wavelength blue light more efficiently than the longer red wavelengths,",
+          "first_audio_ms": null,
+          "answer_first_audio_ms": null,
+          "pieces": [],
+          "acks": [
+            {
+              "at_ms": 4,
+              "text": "On it sir."
+            },
+            {
+              "at_ms": 4,
+              "text": "On it sir."
+            }
+          ],
+          "audio_pieces": 0,
+          "audio_total_ms": 0,
+          "caption_words": 0,
+          "captions_after_stop": null,
+          "final_text": "The sky looks blue because tiny air molecules scatter sunlight, and they scatter the short‑wavelength blue light more efficiently than the longer red wavelengths, sending blue light in all directions toward our eyes.",
+          "log": {
+            "tts": [
+              "[SUB-PROC] SubCenter Knowledge streamed response (218 chars, request_id=5a87a3041d18)",
+              "INFO [TTS] streamed answer: speaking clauses as they arrive",
+              "INFO [TTS] engine=the local Kokoro voice voice=- (1390ms)",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1",
+              "INFO [TTS] engine=the local Kokoro voice voice=- (11488ms)",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1"
+            ],
+            "router": [
+              "INFO 9router: streamed via Groq openai/gpt-oss-120b (2 clauses, first after 713ms)",
+              "[SUB-PROC] streamed answer via Groq openai/gpt-oss-120b: 2 clauses, first after 713ms"
+            ],
+            "errors": []
+          }
+        }
+      ]
+    }
+  },
+  "finished": "2026-11-25T19:04:24.195Z"
+}

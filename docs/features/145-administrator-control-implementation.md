@@ -2,7 +2,7 @@
 
 **Date:** 2026-10-19. **Status:** implementation in progress; Administrator access remains disabled.
 
-This plan continues [Feature 143](143-administrator-review-access.md) and the [identity research](../research/admin-privilege/README.md). Device Links pairing is separate. The goal is for the Administrator, physically at another NEXUS laptop, to pass separate voice and face checks plus a fresh spoken challenge, open one short session, and use that laptop's normal NEXUS capabilities through their existing execution gates. The laptop's owner does not approve session start. Credential access and export to the Administrator's laptop do require the device user's separate approvals once per session. The user accepted that a laptop owner who alters the local application can forge a local verdict; this design does not claim resistance to that attack.
+This plan continues [Feature 143](143-administrator-review-access.md) and the [identity research](../research/admin-privilege/README.md). Device Links pairing is separate. The goal is for the Administrator, physically at another NEXUS laptop, to pass separate voice and face checks plus a fresh spoken challenge (dropped 2026-11-22, see 143 revision), open one short session, and use that laptop's normal NEXUS capabilities through their existing execution gates. The laptop's owner does not approve session start. Credential access and export to the Administrator's laptop do require the device user's separate approvals once per session. The user accepted that a laptop owner who alters the local application can forge a local verdict; this design does not claim resistance to that attack.
 
 ## Trust and execution path
 

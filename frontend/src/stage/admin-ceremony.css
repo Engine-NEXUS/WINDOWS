@@ -1,0 +1,16 @@
+/* Administrator check panel: black, white, grey; green only when both factors passed. Positioned by CSSOM (stage CSP drops inline style props). */
+.admin-panel { position: fixed; width: 230px; height: 230px; background: #000; border: 1px solid rgba(255,255,255,.16); border-radius: 52px;
+  box-shadow: 0 10px 30px rgba(0,0,0,.45); opacity: 0; transform: translateY(-70px) scale(.35); transform-origin: 50% 0; pointer-events: none; z-index: 9997;
+  transition: opacity .35s, transform .7s cubic-bezier(.22,1,.36,1); }
+.admin-panel[data-state="scanning"], .admin-panel[data-state="pass"], .admin-panel[data-state="fail"] { opacity: 1; transform: none; }
+.admin-panel svg { width: 100%; height: 100%; overflow: visible; }
+.admin-panel .tk { stroke: #3a3a3a; stroke-width: 3.2; stroke-linecap: round; transition: stroke .15s; }
+.admin-panel .tk.lit { stroke: #c9c9c9; }
+.admin-panel .glyph { fill: none; stroke: #c9c9c9; stroke-width: 3.6; stroke-linecap: round; stroke-linejoin: round; transition: stroke .3s; }
+.admin-panel[data-state="scanning"] .glyph { animation: admin-pulse 1.4s ease-in-out infinite; }
+@keyframes admin-pulse { 50% { opacity: .55; } }
+.admin-panel[data-state="pass"] .tk, .admin-panel[data-state="pass"] .glyph { stroke: #86e89a; animation: none; opacity: 1; }
+.admin-panel[data-state="fail"] .tk.lit, .admin-panel[data-state="fail"] .glyph { stroke: #7a7a7a; animation: none; opacity: 1; }
+.admin-panel[data-state="fail"] { animation: admin-shake .45s ease-in-out; }
+@keyframes admin-shake { 20%, 60% { transform: translateX(-7px); } 40%, 80% { transform: translateX(7px); } }
+@media (prefers-reduced-motion: reduce) { .admin-panel, .admin-panel .glyph { transition: none; animation: none; } }

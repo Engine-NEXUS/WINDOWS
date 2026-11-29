@@ -1952,6 +1952,7 @@ pub(crate) mod engine {
                                         },
                                         ratio
                                     );
+                                    crate::barge_stats::note_onset();
                                     crate::tts::duck(true);
                                     if let Some(tx) = super::BARGE_TX.get() {
                                         let _ = tx.try_send(());
@@ -2100,15 +2101,14 @@ static SEED_UPTO: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::n
 static VERIFY_IN_FLIGHT: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 /// Speaker verification state — lazily initialized on first candidate.
-/// Holds a separate AudioFeatures instance (not the live engine's) so the
-/// streaming buffers stay pristine during verification.
+/// Holds the Voice Lock speaker model (`speaker_embed`, separate from the wake engine).
 #[cfg(not(feature = "mock-wake"))]
 static SPEAKER_CHECK: OnceCell<std::sync::Mutex<SpeakerCheck>> =
     OnceCell::new();
 
 #[cfg(not(feature = "mock-wake"))]
 struct SpeakerCheck {
-    features: engine::AudioFeatures,
+    model: &'static crate::speaker_embed::SpeakerModel,
     verifier: crate::voice_profile::SpeakerVerifier,
 }
 
@@ -4257,6 +4257,9 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
             };
 
             let barge_resume = |app: &AppHandle<R>| {
+                // No transcript / STT error / non-owner voice. A classified Resume records its own outcome
+                // first, so this one is then a no-op (no open attempt left).
+                crate::barge_stats::note_outcome(crate::barge_stats::Outcome::Dropped);
                 crate::tts::duck(false);
                 let _ = app.emit("barge:resume", serde_json::json!({}));
             };
@@ -4548,6 +4551,7 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                         tracing::info!("[TURN] barge classify=\"{}\" -> {:?}", text, action);
                         match action {
                             crate::barge_classify::BargeAction::Resume => {
+                                crate::barge_stats::note_outcome(crate::barge_stats::Outcome::Resume);
                                 stats.filter = "barge_resume";
                                 stats.stt_path = crate::stt::last_stt_path_str();
                                 crate::stt_diagnostics::save_capture(&app_for_stt, session, &samples, &raw_text, &stats);
@@ -4557,6 +4561,7 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                                 return;
                             }
                             crate::barge_classify::BargeAction::StopOnly => {
+                                crate::barge_stats::note_outcome(crate::barge_stats::Outcome::Stop);
                                 crate::orchestrator::request_barge_in("barge-stop");
                                 crate::tts::duck(false);
                                 let _ = app_for_stt.emit("tts:stop", ());
@@ -4568,6 +4573,7 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                                 return;
                             }
                             crate::barge_classify::BargeAction::StopAndRoute => {
+                                crate::barge_stats::note_outcome(crate::barge_stats::Outcome::Route);
                                 crate::orchestrator::request_barge_in("barge");
                                 crate::tts::duck(false);
                             }
@@ -4655,6 +4661,8 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                     if !final_payload.text.is_empty() {
                         if raw_admin {
                             crate::admin_privilege::register_captured_turn(session, &final_payload.text);
+                            crate::admin_ceremony::register_voice(session,
+                                ownership == crate::voice_profile::TurnOwnership::Verified, owner_score);
                         }
                         if let Ok(v) = serde_json::to_value(&final_payload) {
                             crate::stage::stash_transcript_if_not_ready(v);
@@ -4897,39 +4905,17 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
 /// Signalling is a self-send on WAKE_TX of a `verified` candidate so the single
 /// existing fire path (the wake loop body) stays the only place that fires.
 #[cfg(not(feature = "mock-wake"))]
-/// Mean-pooled speaker embedding for turn-level authorship checks. Uses the
-/// same separate AudioFeatures instance and chunking as wake verification.
+/// Speaker embedding for turn-level and wake-time authorship checks (Voice Lock).
 fn turn_embedding(check: &mut SpeakerCheck, audio: &[f32]) -> Option<Vec<f32>> {
-    extract_speaker_embedding(&mut check.features, audio)
+    check.model.embed(audio)
 }
 
-#[cfg(not(feature = "mock-wake"))]
-fn extract_speaker_embedding(features: &mut engine::AudioFeatures, audio: &[f32]) -> Option<Vec<f32>> {
-    let chunk_size = engine::OWW_CHUNK_SIZE;
-    let relevant = crate::voice_profile::speaker_audio_window(audio)?;
-    features.reset();
-
-    let mut last_features: Option<tract_onnx::prelude::Tensor> = None;
-    for chunk in relevant.chunks(chunk_size) {
-        let mut padded = vec![0.0; chunk_size];
-        padded[..chunk.len()].copy_from_slice(chunk);
-        last_features = Some(features.get_audio_features(&padded).ok()?);
-    }
-
-    let features = last_features?;
-    let arr = features.into_plain_array::<f32>().ok()?;
-    crate::voice_profile::pool_speaker_frames(arr.as_slice()?)
-}
-
-/// Enrollment uses exactly the normalization, shape, reset and pooling used
-/// for live speaker checks, rather than sending raw mel output to the model.
+/// Enrollment uses exactly the model, window and normalisation used for live speaker checks.
 #[cfg(not(feature = "mock-wake"))]
 pub(crate) fn enrollment_embeddings(resource_dir: &std::path::Path, clips: &[Vec<f32>]) -> anyhow::Result<Vec<Vec<f32>>> {
-    let oww_dir = engine::resolve_oww_dir(resource_dir)
-        .ok_or_else(|| anyhow::anyhow!("OWW models not found"))?;
-    let mut features = engine::AudioFeatures::new(&oww_dir)?;
+    let model = crate::speaker_embed::shared(resource_dir).map_err(|e| anyhow::anyhow!(e))?;
     clips.iter().enumerate().map(|(index, clip)| {
-        extract_speaker_embedding(&mut features, clip)
+        model.embed(clip)
             .ok_or_else(|| anyhow::anyhow!("Could not extract speaker embedding for clip {}", index + 1))
     }).collect()
 }
@@ -4937,10 +4923,8 @@ pub(crate) fn enrollment_embeddings(resource_dir: &std::path::Path, clips: &[Vec
 /// One embedding per clip, `None` where a clip yields none (offline speaker probe; same path as Voice Lock).
 #[cfg(not(feature = "mock-wake"))]
 pub(crate) fn speaker_embeddings_each(resource_dir: &std::path::Path, clips: &[Vec<f32>]) -> anyhow::Result<Vec<Option<Vec<f32>>>> {
-    let oww_dir = engine::resolve_oww_dir(resource_dir)
-        .ok_or_else(|| anyhow::anyhow!("OWW models not found"))?;
-    let mut features = engine::AudioFeatures::new(&oww_dir)?;
-    Ok(clips.iter().map(|clip| extract_speaker_embedding(&mut features, clip)).collect())
+    let model = crate::speaker_embed::shared(resource_dir).map_err(|e| anyhow::anyhow!(e))?;
+    Ok(clips.iter().map(|clip| model.embed(clip)).collect())
 }
 
 #[cfg(feature = "mock-wake")]
@@ -4971,11 +4955,16 @@ pub(crate) fn verify_turn_audio<R: Runtime>(
     fn init_check<R: Runtime>(app: &AppHandle<R>) -> Option<SpeakerCheck> {
         let res_dir = app.path().resource_dir().ok()?;
         let data_dir = app.path().app_data_dir().ok()?;
-        let oww_dir = engine::resolve_oww_dir(&res_dir)?;
-        let features = engine::AudioFeatures::new(&oww_dir).ok()?;
+        let model = match crate::speaker_embed::shared(&res_dir) {
+            Ok(model) => model,
+            Err(e) => {
+                tracing::warn!("Voice Lock speaker model unavailable: {e}");
+                return None;
+            }
+        };
         let profile_path = data_dir.join("voice_profile.json");
         let verifier = crate::voice_profile::SpeakerVerifier::new(profile_path).ok()?;
-        Some(SpeakerCheck { features, verifier })
+        Some(SpeakerCheck { model, verifier })
     }
 
     if SPEAKER_CHECK.get().is_none() {
@@ -5010,20 +4999,23 @@ pub(crate) fn verify_turn_audio<R: Runtime>(
 /// Returns Some(true) if verified, Some(false) if rejected, None if
 /// verification cannot complete. The caller rejects `None` when Voice Lock is on.
 ///
-/// Uses a separate AudioFeatures instance (not the live engine's) so the
-/// streaming buffers stay pristine. Processes the last 16 chunks of audio
-/// (~1.28s) to fill the feature buffer, then mean-pools for a robust
-/// speaker embedding.
+/// Uses the Voice Lock speaker model on the most energetic part (up to 8 s)
+/// of the candidate audio; the live wake engine's buffers are not touched.
 #[cfg(not(feature = "mock-wake"))]
 fn verify_speaker_at_fire<R: Runtime>(app: &AppHandle<R>, audio: &[f32]) -> Option<(bool, f32)> {
     fn init_check<R: Runtime>(app: &AppHandle<R>) -> Option<SpeakerCheck> {
         let res_dir = app.path().resource_dir().ok()?;
         let data_dir = app.path().app_data_dir().ok()?;
-        let oww_dir = engine::resolve_oww_dir(&res_dir)?;
-        let features = engine::AudioFeatures::new(&oww_dir).ok()?;
+        let model = match crate::speaker_embed::shared(&res_dir) {
+            Ok(model) => model,
+            Err(e) => {
+                tracing::warn!("Voice Lock speaker model unavailable: {e}");
+                return None;
+            }
+        };
         let profile_path = data_dir.join("voice_profile.json");
         let verifier = crate::voice_profile::SpeakerVerifier::new(profile_path).ok()?;
-        Some(SpeakerCheck { features, verifier })
+        Some(SpeakerCheck { model, verifier })
     }
 
     if SPEAKER_CHECK.get().is_none() {
@@ -6022,7 +6014,7 @@ mod tests {
         let first = tone(220.0);
         let embeddings = super::enrollment_embeddings(&resource_dir, &[first.clone(), tone(440.0), first]).unwrap();
         assert_eq!(embeddings.len(), 3);
-        assert!(embeddings.iter().all(|embedding| embedding.len() == 96
+        assert!(embeddings.iter().all(|embedding| embedding.len() == crate::speaker_embed::DIM
             && embedding.iter().all(|value| value.is_finite())
             && embedding.iter().any(|value| *value != 0.0)));
         assert!(embeddings[0].iter().zip(&embeddings[2]).all(|(a, b)| (a - b).abs() < 1e-6),

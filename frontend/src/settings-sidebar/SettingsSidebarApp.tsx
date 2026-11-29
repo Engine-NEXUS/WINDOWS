@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef, Component, type ErrorInfo } from "react";
 import { OrbDesignsSection } from "./OrbDesignsSection";
 import { HandModeSection } from "./HandModeSection";
+import { VoiceEngineSection } from "./VoiceEngineSection";
 import { ReminderSection } from "./ReminderSection";
 import { AgentWatchSection } from "./AgentWatchSection";
 import { AgentIslandSection } from "./AgentIslandSection";
@@ -78,6 +79,12 @@ interface Settings {
   edgeTtsVoice: string;
   // Iconic voice persona key (Feature 83 catalog, e.g. "jarvis")
   selectedVoice?: string;
+  // Change 204: the voice that replaces Edge (falls back to Edge on failure)
+  voiceProvider?: string;
+  groqTtsVoice?: string;
+  elevenLabsVoiceId?: string;
+  elevenLabsModel?: string;
+  openaiTtsVoice?: string;
   // Local Kokoro voice name for the selected persona (e.g. "bm_george")
   offlineVoiceModel?: string;
   // Orb position + size (Phase 2)
@@ -880,6 +887,8 @@ function AudioTab({ settings, update, voiceLock }: {
           ))}
         </div>
       </div>
+
+      <VoiceEngineSection settings={settings} update={update} />
 
       <HandModeSection settings={settings} update={update} />
 

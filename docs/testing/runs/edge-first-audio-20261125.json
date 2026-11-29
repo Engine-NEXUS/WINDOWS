@@ -1,0 +1,59 @@
+[
+  {
+    "chars": 37,
+    "first_audio_ms": [
+      253,
+      194,
+      177,
+      208,
+      197
+    ],
+    "median_first": 197,
+    "median_whole": 323,
+    "whole_ms": [
+      323,
+      264,
+      270,
+      335,
+      432
+    ]
+  },
+  {
+    "chars": 68,
+    "first_audio_ms": [
+      244,
+      196,
+      212,
+      181,
+      176
+    ],
+    "median_first": 196,
+    "median_whole": 294,
+    "whole_ms": [
+      607,
+      280,
+      294,
+      262,
+      526
+    ]
+  },
+  {
+    "chars": 111,
+    "first_audio_ms": [
+      221,
+      187,
+      254,
+      209,
+      233
+    ],
+    "median_first": 221,
+    "median_whole": 374,
+    "whole_ms": [
+      844,
+      510,
+      374,
+      351,
+      352
+    ]
+  }
+]

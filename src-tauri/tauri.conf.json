@@ -39,6 +39,7 @@
       "resources/oww/commands/*",
       "resources/vad/*",
       "resources/smart_turn/*",
+      "resources/speaker/*",
       "resources/server/stt_server.py",
       "resources/server/nlu_server.py",
       "resources/server/requirements-installer.txt",

@@ -40,6 +40,9 @@ pub const KEY_SERVICES: &[(&str, &str, &str)] = &[
     ("gemini", "Gemini", "geminiApiKey"),
     ("cerebras", "Cerebras", "cerebrasApiKey"),
     ("deepgram", "Deepgram", "deepgramApiKey"),
+    // Voices that can replace Edge (change 204, setting `voiceProvider`).
+    ("elevenlabs", "ElevenLabs (voice)", "elevenLabsApiKey"),
+    ("openai", "OpenAI (voice)", "openaiApiKey"),
     ("google_maps", "Google Maps & Routes", "routesApiKey"),
     ("google_places", "Google Places", "placesApiKey"),
     ("logo_dev", "Logo.dev", "logoDevPublishableKey"),
@@ -443,10 +446,23 @@ mod tests {
         assert_eq!(merge_key(&serde_json::json!({}), "geminiApiKey", ""), "");
     }
 
+    /// Wiring pin: Settings Save must not touch the keychain directly — an empty form field would clear the
+    /// stored key (2026-11-26: a Save deleted the Groq key).
+    #[test]
+    fn settings_save_never_writes_the_keychain_directly() {
+        let src = include_str!("commands.rs");
+        let a = src.find("fn save_settings_with_voice_intent").expect("save fn");
+        let end = a + src[a..].find("pub async fn").or_else(|| src[a + 10..].find("#[tauri::command]").map(|i| i + 10)).expect("end of fn");
+        let body = &src[a..end];
+        assert!(body.contains("handle_save_key"), "save goes through the helper that keeps keys on empty input");
+        assert!(!body.contains("set_api_key(") && !body.contains("clear_api_key("), "no direct keychain writes in save");
+    }
+
     #[test]
     fn known_services() {
         assert!(service_known("groq") && service_known("gemini") && service_known("cerebras") && service_known("deepgram"));
-        assert!(!service_known("openai"));
+        assert!(service_known("elevenlabs") && service_known("openai"), "voice keys (change 204)");
+        assert!(!service_known("not-a-service"));
     }
 
     #[test]

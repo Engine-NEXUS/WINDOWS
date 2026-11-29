@@ -334,6 +334,37 @@ pub fn cancel_current() {
 }
 
 /// Pure helper: calculate envelope amplitude at `pos_ms` given track parameters.
+/// How many words of the playing reply have started by now, and how many it has so far: `(heard, total)`.
+/// `None` when nothing is playing (or the timeline is off). Used by the interruption counters (feature 195 C0)
+/// and, later, to keep only the heard part of a cut-off reply (C4).
+pub fn heard_words() -> Option<(usize, usize)> {
+    if !enabled() {
+        return None;
+    }
+    let state = STATE.0.lock().ok()?;
+    let frame = state.current.as_ref()?;
+    if !matches!(frame.phase, "prepared" | "chunk" | "playing") {
+        return None;
+    }
+    Some(count_heard(&state.tracks, frame.position_ms))
+}
+
+/// Pure: words whose start is at or before `position_ms` across the utterance's caption tracks (their
+/// `start_ms` is already on one absolute timeline), and the total word count.
+pub(crate) fn count_heard(tracks: &[CaptionTrack], position_ms: u64) -> (usize, usize) {
+    let mut heard = 0;
+    let mut total = 0;
+    for t in tracks {
+        for w in &t.words {
+            total += 1;
+            if w.start_ms <= position_ms {
+                heard += 1;
+            }
+        }
+    }
+    (heard, total)
+}
+
 pub fn envelope_at(envelope: &[f32], frame_ms: u64, start_ms: u64, pos_ms: u64) -> Option<f32> {
     if envelope.is_empty() || frame_ms == 0 || pos_ms < start_ms {
         return None;
@@ -366,6 +397,21 @@ pub fn reference_level_now() -> Option<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn heard_words_count_starts_at_or_before_the_cursor_across_chunks() {
+        use crate::tts::CaptionWord;
+        let w = |s: u64| CaptionWord { text: "w".into(), start_ms: s, duration_ms: 100 };
+        let tracks = vec![
+            CaptionTrack { words: vec![w(0), w(200), w(400)], ..Default::default() },
+            CaptionTrack { words: vec![w(900), w(1100)], ..Default::default() },
+        ];
+        assert_eq!(count_heard(&tracks, 0), (1, 5));
+        assert_eq!(count_heard(&tracks, 399), (2, 5));
+        assert_eq!(count_heard(&tracks, 900), (4, 5));
+        assert_eq!(count_heard(&tracks, 5_000), (5, 5));
+        assert_eq!(count_heard(&[], 100), (0, 0));
+    }
 
     #[test]
     fn test_envelope_at() {
