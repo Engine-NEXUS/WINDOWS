@@ -153,9 +153,9 @@ fn main() -> anyhow::Result<()> {
         });
     }
 
-    let (eer, eer_t) = eer(&owner_scores, &other_scores);
-    let (eer_pos, eer_pos_t) = eer(&owner_pos_scores, &other_scores);
-    let (eer_cen, _) = eer(&centroid_owner, &centroid_other);
+    let (eer, eer_t) = equal_error_rate(&owner_scores, &other_scores);
+    let (eer_pos, eer_pos_t) = equal_error_rate(&owner_pos_scores, &other_scores);
+    let (eer_cen, _) = equal_error_rate(&centroid_owner, &centroid_other);
     println!("max-cosine (app): EER all owner clips {:.2}%, wake-phrase clips {:.2}% at {:.3}; centroid on wake phrases {:.2}%",
         eer * 100.0, eer_pos * 100.0, eer_pos_t, eer_cen * 100.0);
     println!("threshold  owner wake-phrase rejected  other people accepted");
@@ -308,7 +308,7 @@ fn median(v: &[f32]) -> f32 {
 }
 
 /// Equal error rate over pooled scores: the threshold where owner rejections equal other accepts.
-fn eer(owner: &[f32], other: &[f32]) -> (f64, f32) {
+fn equal_error_rate(owner: &[f32], other: &[f32]) -> (f64, f32) {
     if owner.is_empty() || other.is_empty() {
         return (f64::NAN, f32::NAN);
     }

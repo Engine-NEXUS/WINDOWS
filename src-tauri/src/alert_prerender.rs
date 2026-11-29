@@ -41,6 +41,7 @@ impl Kept {
         self.entries.remove(pos).map(|(_, t)| t)
     }
 
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.entries.len()
     }
