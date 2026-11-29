@@ -456,15 +456,18 @@ mod tests {
 
     #[test]
     fn a_turn_never_waits_for_a_probe_once_an_answer_exists() {
-        let now = Instant::now();
+        // Build every time by ADDING to an earlier instant: `Instant::now() - 1h` overflows on a machine that booted
+        // less than an hour ago (a fresh CI runner), which is how this test first failed.
+        let probed = Instant::now();
+        let at = |secs: u64| probed + Duration::from_secs(secs);
         // never probed: the one case that must wait
-        assert_eq!(check_plan(None, now), CheckPlan::ProbeNow);
+        assert_eq!(check_plan(None, probed), CheckPlan::ProbeNow);
         // fresh answer: use it
-        assert_eq!(check_plan(Some(now), now), CheckPlan::UseCached);
-        assert_eq!(check_plan(Some(now - Duration::from_secs(29)), now), CheckPlan::UseCached);
+        assert_eq!(check_plan(Some(probed), probed), CheckPlan::UseCached);
+        assert_eq!(check_plan(Some(probed), at(29)), CheckPlan::UseCached);
         // stale answer: still used at once, refreshed in the background
-        assert_eq!(check_plan(Some(now - Duration::from_secs(31)), now), CheckPlan::UseCachedAndRefresh);
-        assert_eq!(check_plan(Some(now - Duration::from_secs(3600)), now), CheckPlan::UseCachedAndRefresh);
+        assert_eq!(check_plan(Some(probed), at(31)), CheckPlan::UseCachedAndRefresh);
+        assert_eq!(check_plan(Some(probed), at(3600)), CheckPlan::UseCachedAndRefresh);
     }
 
     #[tokio::test]
@@ -472,7 +475,12 @@ mod tests {
         let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         NETWORK_UP.store(true, Ordering::Relaxed);
         REFRESHING.store(true, Ordering::Release); // a refresh is "already running": nothing is spawned or probed
-        *LAST_NETWORK_CHECK.lock().unwrap() = Some(Instant::now() - Duration::from_secs(120));
+        // an answer older than the 30 s throttle; `checked_sub` because a machine up for less than that cannot form one
+        let Some(old) = Instant::now().checked_sub(Duration::from_secs(120)).or_else(|| Instant::now().checked_sub(Duration::from_secs(31))) else {
+            REFRESHING.store(false, Ordering::Release);
+            return;
+        };
+        *LAST_NETWORK_CHECK.lock().unwrap() = Some(old);
         let started = Instant::now();
         let up = check_network().await;
         assert!(up, "the stale answer is returned");

@@ -544,7 +544,9 @@ pub fn start<R: Runtime>(app: AppHandle<R>) {
         let mut failures: HashMap<String, u32> = HashMap::new();
         let mut noted_auth: HashMap<String, bool> = HashMap::new();
         let mut purged = false;
-        let mut last_full_pass = Instant::now() - Duration::from_secs(REFRESH_SECS);
+        // "due at once": `checked_sub`, because `Instant::now() - 30 s` panics on Windows when the PC booted less than 30 s ago
+        // (NEXUS starts at logon)
+        let mut last_full_pass = Instant::now().checked_sub(Duration::from_secs(REFRESH_SECS)).unwrap_or_else(Instant::now);
         loop {
             tokio::time::sleep(Duration::from_secs(TICK_SECS)).await;
             if !pass_due(Instant::now(), next_due.values().min().copied(), last_full_pass) {
