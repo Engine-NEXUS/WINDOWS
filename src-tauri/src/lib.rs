@@ -81,6 +81,7 @@ pub mod wake_eval;
 #[cfg(all(feature = "wakeword-oww", not(feature = "mock-wake")))]
 pub mod voice_eval;
 // Phase D: Speaker verification module (voice profile enrollment + cosine similarity)
+pub(crate) mod speaker_encoder;
 pub(crate) mod voice_profile;
 pub(crate) mod capture_audit;
 pub(crate) mod acoustic_profile;
@@ -1552,6 +1553,9 @@ pub fn run() {
             live::live_ghost_calibrate,
             // Phase D: OWW voice profile commands (speaker verification)
             commands::get_voice_profile_status,
+            commands::check_enrollment_mic_route,
+            commands::validate_enrollment_clip,
+            commands::record_enrollment_clip_native,
             commands::enroll_voice,
             commands::delete_voice_profile,
             // Selective hitbox registry (live_glass) & Adaptive Luminance commands.
