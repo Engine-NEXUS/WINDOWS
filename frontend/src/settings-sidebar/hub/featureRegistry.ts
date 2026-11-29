@@ -99,6 +99,8 @@ export const FEATURES: Feature[] = [
   bool({ id: "flows-and-split", group: "Desktop control", title: "Treat \"and\" as a step break", what: "Lets \"check the email and send a message\" be two steps. Off: only \"then\" and \"after that\" split a command.", key: "flowsAndSplit", def: true, dependsOn: "flowsLive" }),
   bool({ id: "flows-cloud-chooser", group: "Desktop control", title: "Understand reworded workflow requests (cloud)", what: "When a sentence mentions mail plus WhatsApp or Maps but the local check cannot place it, your own Groq or Gemini key picks the workflow. Only that sentence is sent.", key: "flowsCloudChooser", def: false, risk: "cloud", dependsOn: "flowsLive" }),
 
+  bool({ id: "orb-dodge", group: "Desktop control", title: "Orb steps aside for the mouse", what: "The wake orb slides left or right while the mouse is near it, then returns.", key: "orbDodge", def: true }),
+
   // ── Memory and proactive ──
   bool({ id: "memcore", group: "Memory and proactive", title: "Memory Core", what: "The sealed memory store everything below builds on.", key: "memcore", def: true }),
   bool({ id: "mem-activity", group: "Memory and proactive", title: "Resume points", what: "Remembers where you left off in apps.", key: "memcoreActivity", def: true, dependsOn: "memcore" }),
