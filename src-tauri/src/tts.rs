@@ -442,7 +442,7 @@ async fn synthesize_local(text: &str) -> Result<(Vec<f32>, u32, CaptionTrack), S
 /// Stock lines that must play with ZERO synthesis delay. Rendered once, kept on disk
 /// (`tts_cache_disk`), loaded into memory at start-up. Any other short line is persisted
 /// automatically the first time it is synthesised, so frequent replies become instant too.
-const CACHED_PHRASES: &[&str] = &[
+pub(crate) const CACHED_PHRASES: &[&str] = &[
     "On it sir",
     "Right away sir",
     "Working on it sir",
@@ -479,6 +479,16 @@ const CACHED_PHRASES: &[&str] = &[
     "Welcome back, sir",
     "Good to have you back, sir",
     "Shutting down, sir. See you soon",
+    // The fixed acknowledgements of `orchestrator::ack_for` (the ones that name no PR, repo or query). Without these
+    // each was synthesised by the cloud voice on the turn itself; a test pins that none is missing.
+    "CodeRabbit active pull requests, sir",
+    "GitHub feed, sir",
+    "Your pull requests, sir",
+    "GitHub issues, sir",
+    "GitHub organizations, sir",
+    "GitHub repositories, sir",
+    "Your starred repositories, sir",
+    "GitHub dashboard, sir",
 ];
 
 fn insert_cached(map: &mut HashMap<String, CachedAudio>, phrase: &str, audio: CachedAudio) {
@@ -631,6 +641,18 @@ async fn prepare_inner<R: tauri::Runtime>(app: &tauri::AppHandle<R>, text: &str,
             true
         }
         _ => false,
+    }
+}
+
+/// Free a line that `prepare_private_line` rendered (its alert was spoken or dropped). Stock lines are never touched.
+pub async fn forget_line<R: tauri::Runtime>(app: &tauri::AppHandle<R>, text: &str) {
+    use tauri::Manager;
+    let bare = text.trim_end_matches('.');
+    if CACHED_PHRASES.iter().any(|c| c.eq_ignore_ascii_case(bare)) {
+        return;
+    }
+    if let Some(state) = app.try_state::<TtsState>() {
+        state.cache.lock().await.remove(text);
     }
 }
 

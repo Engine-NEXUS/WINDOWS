@@ -3769,15 +3769,8 @@ counsel: bool,
     // entirely for general questions, cutting latency from ~2s to ~242ms.
     if crate::router::can_route(&transcript) && !is_repo_analysis_label(intent_label) {
         let keys = crate::router::read_provider_keys(&app);
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(20))
-            // Timeout ladder: the fast path must fail fast (≤5 s connect,
-            // was 10) so a dead network doesn't stack a 20 s 9Router wait
-            // on top of the Worker attempt below — that combo was the
-            // ~55 s silent stretch observed on the voice lane.
-            .connect_timeout(Duration::from_secs(5))
-            .build()
-            .map_err(|e| format!("9router http client: {e}"))?;
+        // one shared client: the TLS connection to the provider is reused (and was opened when the wake word fired)
+        let client = crate::router::shared_client();
 
         tracing::info!(
             "9router: trying fast path for request {} (transcript: {:?})",
@@ -3789,7 +3782,7 @@ counsel: bool,
             &transcript,
             dialog_context.as_ref(),
             &keys,
-            &client,
+            client,
         )
         .await
         {
@@ -11960,6 +11953,26 @@ mod tests {
     fn test_request_id_is_short() {
         let id = new_request_id();
         assert!(id.len() <= 12);
+    }
+
+    /// Every acknowledgement that names nothing variable must be in the pre-rendered set; otherwise the ack waits for
+    /// the cloud voice (~1-2 s) on the turn itself.
+    #[test]
+    fn every_fixed_ack_is_pre_rendered() {
+        let cached = |phrase: &str| {
+            let bare = phrase.trim_end_matches('.');
+            crate::tts::CACHED_PHRASES.iter().any(|c| c.eq_ignore_ascii_case(bare))
+        };
+        for p in ACK_PHRASES {
+            assert!(cached(p), "generic ack not pre-rendered: {p}");
+        }
+        let mut fixed = vec![ack_for(&ParsedIntent::OpenCodeRabbitHub)];
+        for sub in ["feed", "pull_requests", "open", "issues", "organizations", "repos", "starred", "anything-else"] {
+            fixed.push(ack_for(&ParsedIntent::OpenGitHubDashboard { subpage: sub.to_string() }));
+        }
+        for p in fixed {
+            assert!(cached(&p), "fixed ack not pre-rendered: {p}");
+        }
     }
 
     #[test]

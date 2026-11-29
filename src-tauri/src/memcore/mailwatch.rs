@@ -22,9 +22,15 @@ use super::mailtriage::{self, MailMeta, Triage};
 use super::selfnames::SelfNames;
 use super::store::{Observation, Store, Tier, Trust};
 
-pub const TICK_SECS: u64 = 30;
-/// Poll interval while the user is at the PC / away.
-pub const ACTIVE_POLL_SECS: u64 = 90;
+/// How often the loop wakes to see whether an account is due. A poll waits for the next wake-up after its due time, so
+/// this is the rounding added to every wait (it was 30 s: a due poll waited up to 30 s longer, about 15 s on average).
+pub const TICK_SECS: u64 = 5;
+/// The account list and settings are re-read at least this often even when no poll is due (a newly connected account
+/// is noticed within this), so the shorter tick does not mean more keychain and file reads.
+pub const REFRESH_SECS: u64 = 30;
+/// Poll interval while the user is at the PC. Gmail's list call costs 5 of a user's 250 quota units per second, and a
+/// poll that finds nothing new fetches nothing else. (It was 90 s: a new mail waited about 46 s on average.)
+pub const ACTIVE_POLL_SECS: u64 = 20;
 pub const IDLE_POLL_SECS: u64 = 8 * 60;
 /// Cap on messages fetched per poll (a burst beyond this is picked up next poll).
 const MAX_FETCH_PER_POLL: usize = 40;
@@ -47,6 +53,11 @@ impl From<GoogleError> for PollError {
             other => PollError::Other(other.to_string()),
         }
     }
+}
+
+/// Pure: should the loop do its full pass now? Yes when an account is due, or when the account list is due a refresh.
+pub fn pass_due(now: Instant, earliest_due: Option<Instant>, last_full_pass: Instant) -> bool {
+    earliest_due.map_or(true, |t| now >= t) || now.duration_since(last_full_pass) >= Duration::from_secs(REFRESH_SECS)
 }
 
 /// Seconds until the next poll after `outcome`. Pure.
@@ -533,8 +544,13 @@ pub fn start<R: Runtime>(app: AppHandle<R>) {
         let mut failures: HashMap<String, u32> = HashMap::new();
         let mut noted_auth: HashMap<String, bool> = HashMap::new();
         let mut purged = false;
+        let mut last_full_pass = Instant::now() - Duration::from_secs(REFRESH_SECS);
         loop {
             tokio::time::sleep(Duration::from_secs(TICK_SECS)).await;
+            if !pass_due(Instant::now(), next_due.values().min().copied(), last_full_pass) {
+                continue;
+            }
+            last_full_pass = Instant::now();
             let Ok(dir) = app.path().app_data_dir() else { continue };
             if !super::enabled(&dir) || !super::flag(&dir, "memcoreMail", true) {
                 continue;
@@ -551,7 +567,9 @@ pub fn start<R: Runtime>(app: AppHandle<R>) {
             if accounts.is_empty() {
                 continue;
             }
-            let active = super::resume::user_idle_secs().map(|s| s < 300).unwrap_or(true);
+            // the same "is someone at the PC" test the speech policy uses (away after 20 min idle, or locked); the old
+            // 5-minute test dropped a present-but-still user to the 8-minute poll while alerts were still spoken to them
+            let active = crate::proactive_policy::someone_is_here();
             for acct in accounts {
                 let key = acct.key();
                 if next_due.get(&key).map(|t| Instant::now() < *t).unwrap_or(false) {
@@ -701,7 +719,7 @@ mod tests {
 
     #[test]
     fn poll_delays() {
-        assert_eq!(next_delay_secs(&Ok(()), true, 0), 90);
+        assert_eq!(next_delay_secs(&Ok(()), true, 0), 20);
         assert_eq!(next_delay_secs(&Ok(()), false, 0), 480);
         assert_eq!(next_delay_secs(&Err(PollErrorKind::Auth), true, 3), 1800);
         assert_eq!(next_delay_secs(&Err(PollErrorKind::RateLimited), true, 1), 600);
@@ -1034,5 +1052,26 @@ mod signin_tests {
         assert!(signin_line("a@x.com", ", sir").contains("sign in again for a@x.com, sir"));
         assert!(signin_line("a@x.com,b@x.com", "").contains("for a@x.com and b@x.com"));
         assert!(!signin_line("default", "").contains(" for "));
+    }
+
+    #[test]
+    fn the_loop_sleeps_through_ticks_until_something_is_due_or_the_refresh_is() {
+        let t0 = Instant::now();
+        let later = |s: u64| t0 + Duration::from_secs(s);
+        // nothing due for 20 s, last full pass just happened: skip
+        assert!(!pass_due(later(5), Some(later(20)), t0));
+        // the account is due: run
+        assert!(pass_due(later(20), Some(later(20)), t0));
+        assert!(pass_due(later(21), Some(later(20)), t0));
+        // nothing is due for a long time (idle poll) but the account list is re-read every REFRESH_SECS
+        assert!(!pass_due(later(REFRESH_SECS - 1), Some(later(480)), t0));
+        assert!(pass_due(later(REFRESH_SECS), Some(later(480)), t0));
+        // no account known yet: always run
+        assert!(pass_due(later(1), None, t0));
+    }
+
+    #[test]
+    fn a_new_mail_waits_at_most_a_poll_interval_plus_one_tick() {
+        assert!(ACTIVE_POLL_SECS + TICK_SECS <= 25);
     }
 }

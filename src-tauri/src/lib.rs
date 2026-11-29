@@ -199,6 +199,7 @@ mod power_thread;
 // Agent Island: monitor (sessions, approvals, screen hold), the hover window, and the approval reply contract
 pub(crate) mod agent_autohook;
 pub(crate) mod agent_link;
+pub(crate) mod alert_prerender;
 pub(crate) mod agent_monitor;
 pub(crate) mod agent_island;
 pub(crate) mod agent_watching;

@@ -168,7 +168,7 @@ pub async fn route_question(
     // cascade at 15s and the caller falls back to the Worker.
     tokio::time::timeout(
         Duration::from_secs(15),
-        cascade(SYSTEM_PROMPT, 500, &prompt, transcript, keys, client),
+        cascade(SYSTEM_PROMPT, SPOKEN_MAX_TOKENS, &prompt, transcript, keys, client, true),
     )
     .await
     .ok()
@@ -184,7 +184,7 @@ pub async fn route_with_system(
     keys: &ProviderKeys,
     client: &reqwest::Client,
 ) -> Option<RouterResponse> {
-    cascade(system, max_tokens, user, "background request", keys, client).await
+    cascade(system, max_tokens, user, "background request", keys, client, false).await
 }
 
 /// The provider cascade shared by every caller. `label` is only for log lines.
@@ -195,6 +195,7 @@ async fn cascade(
     label: &str,
     keys: &ProviderKeys,
     client: &reqwest::Client,
+    spoken: bool,
 ) -> Option<RouterResponse> {
     // Try each provider in order of speed/reliability
     let providers: &[(Provider, &str)] = &[
@@ -215,7 +216,7 @@ async fn cascade(
 
         tracing::info!("9router: trying {} for: {:?}...", provider.name(), truncate(label, 60));
 
-        match call_provider(*provider, system, max_tokens, prompt, key, client).await {
+        match call_provider(*provider, system, max_tokens, prompt, key, client, spoken).await {
             Ok(resp) => {
                 tracing::info!(
                     "9router: {} answered in {}ms",
@@ -246,6 +247,7 @@ async fn call_provider(
     prompt: &str,
     api_key: &str,
     client: &reqwest::Client,
+    spoken: bool,
 ) -> Result<RouterResponse, String> {
     let start = std::time::Instant::now();
 
@@ -256,7 +258,7 @@ async fn call_provider(
             let mut last_err = "no Groq models configured".to_string();
             let mut result: Option<(String, String)> = None;
             for model in GROQ_MODELS {
-                match call_openai_compatible(GROQ_URL, model, system, max_tokens, prompt, api_key, client).await {
+                match call_openai_compatible(GROQ_URL, model, system, max_tokens, prompt, api_key, client, spoken).await {
                     Ok(ok) => {
                         result = Some(ok);
                         break;
@@ -270,9 +272,9 @@ async fn call_provider(
             result.ok_or(last_err)?
         }
         Provider::Cerebras => {
-            call_openai_compatible(CEREBRAS_URL, CEREBRAS_MODEL, system, max_tokens, prompt, api_key, client).await?
+            call_openai_compatible(CEREBRAS_URL, CEREBRAS_MODEL, system, max_tokens, prompt, api_key, client, spoken).await?
         }
-        Provider::Gemini => call_gemini(system, max_tokens, prompt, api_key, client).await?,
+        Provider::Gemini => call_gemini(system, max_tokens, prompt, api_key, client, spoken).await?,
         Provider::Worker => {
             // Worker is not called directly by 9Router — it's the fallback
             // handled by the caller. This branch should never execute.
@@ -290,6 +292,47 @@ async fn call_provider(
     })
 }
 
+/// Answers for a spoken turn are 1-3 sentences: 300 tokens is ample once the model is not reasoning at length.
+const SPOKEN_MAX_TOKENS: u32 = 300;
+
+/// A spoken turn gives one provider this long before the next one gets its chance (the whole cascade is still capped
+/// at 15 s). A hung provider used to hold the turn for its full 15 s; background work keeps the longer wait.
+const SPOKEN_PROVIDER_TIMEOUT: Duration = Duration::from_secs(6);
+const BACKGROUND_PROVIDER_TIMEOUT: Duration = Duration::from_secs(15);
+
+pub fn provider_timeout(spoken: bool) -> Duration {
+    if spoken {
+        SPOKEN_PROVIDER_TIMEOUT
+    } else {
+        BACKGROUND_PROVIDER_TIMEOUT
+    }
+}
+
+/// The Groq gpt-oss models reason before answering; a spoken one-liner needs very little of it. `"low"` was measured
+/// against Groq on 6 short questions: the median answer came 75-110 ms sooner with about 60% fewer completion tokens,
+/// and none was empty or cut off. Only models known to accept the field get it (an unknown field is an HTTP 400, which
+/// would turn the whole lane off).
+pub fn reasoning_effort_for(url: &str, model: &str, spoken: bool) -> Option<&'static str> {
+    (spoken && url == GROQ_URL && model.starts_with("openai/gpt-oss")).then_some("low")
+}
+
+/// The JSON body of a chat-completions call. Pure, so the request shape is tested.
+pub fn chat_body(url: &str, model: &str, system: &str, max_tokens: u32, prompt: &str, spoken: bool) -> serde_json::Value {
+    let mut body = serde_json::json!({
+        "model": model,
+        "messages": [
+            { "role": "system", "content": system },
+            { "role": "user", "content": prompt },
+        ],
+        "max_tokens": max_tokens,
+        "temperature": 0.3,
+    });
+    if let Some(effort) = reasoning_effort_for(url, model, spoken) {
+        body["reasoning_effort"] = serde_json::Value::String(effort.to_string());
+    }
+    body
+}
+
 /// Call an OpenAI-compatible chat completions endpoint (Groq, Cerebras).
 /// Both use the same request/response format.
 async fn call_openai_compatible(
@@ -300,18 +343,9 @@ async fn call_openai_compatible(
     prompt: &str,
     api_key: &str,
     client: &reqwest::Client,
+    spoken: bool,
 ) -> Result<(String, String), String> {
-    let messages = serde_json::json!([
-        { "role": "system", "content": system },
-        { "role": "user", "content": prompt },
-    ]);
-
-    let body = serde_json::json!({
-        "model": model,
-        "messages": messages,
-        "max_tokens": max_tokens,
-        "temperature": 0.3,
-    });
+    let body = chat_body(url, model, system, max_tokens, prompt, spoken);
 
     crate::usage_counter::bump("llm");
     let resp = client
@@ -319,7 +353,7 @@ async fn call_openai_compatible(
         .header("Authorization", format!("Bearer {}", api_key))
         .header("Content-Type", "application/json")
         .json(&body)
-        .timeout(Duration::from_secs(15))
+        .timeout(provider_timeout(spoken))
         .send()
         .await
         .map_err(|e| format!("request failed: {}", e))?;
@@ -362,6 +396,7 @@ async fn call_gemini(
     prompt: &str,
     api_key: &str,
     client: &reqwest::Client,
+    spoken: bool,
 ) -> Result<(String, String), String> {
     let url = format!("{}?key={}", GEMINI_URL, api_key);
 
@@ -383,7 +418,7 @@ async fn call_gemini(
         .post(&url)
         .header("Content-Type", "application/json")
         .json(&body)
-        .timeout(Duration::from_secs(15))
+        .timeout(provider_timeout(spoken))
         .send()
         .await
         .map_err(|e| format!("request failed: {}", e))?;
@@ -519,6 +554,66 @@ pub fn missing_models(menu_json: &str, wanted: &[&str]) -> Vec<String> {
         .filter(|m| !menu_json.contains(**m))
         .map(|m| m.to_string())
         .collect()
+}
+
+/// One HTTP client for every spoken cloud turn, so the TLS connection to the provider is reused instead of set up
+/// again each time (a fresh `Client` per turn paid a new TCP + TLS handshake before the first byte).
+pub fn shared_client() -> &'static reqwest::Client {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .timeout(Duration::from_secs(20))
+            // fail fast on a dead network (a 20 s wait on top of the Worker attempt was the old ~55 s silent stretch)
+            .connect_timeout(Duration::from_secs(5))
+            .pool_idle_timeout(Duration::from_secs(90))
+            .tcp_keepalive(Duration::from_secs(30))
+            .build()
+            .unwrap_or_default()
+    })
+}
+
+/// Open the provider connections before the question arrives: called when the wake word fires, while the user is
+/// still speaking. A GET of the model menu costs no inference quota (the health probe already does the same).
+pub async fn warm_connections<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let keys = read_provider_keys(app);
+    let client = shared_client();
+    let started = std::time::Instant::now();
+    let groq = async {
+        if !keys.groq.is_empty() {
+            let _ = client.get("https://api.groq.com/openai/v1/models").bearer_auth(&keys.groq).timeout(Duration::from_secs(4)).send().await;
+        }
+    };
+    let gemini = async {
+        if !keys.gemini.is_empty() {
+            let _ = client
+                .get(format!("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1&key={}", keys.gemini))
+                .timeout(Duration::from_secs(4))
+                .send()
+                .await;
+        }
+    };
+    tokio::join!(groq, gemini);
+    tracing::debug!("9router: connections warmed in {}ms", started.elapsed().as_millis());
+}
+
+/// Pure: warm again only if the last warm-up was at least `WARM_MIN_GAP_MS` ago, so noisy wake candidates cannot turn
+/// into a stream of requests.
+pub const WARM_MIN_GAP_MS: u64 = 20_000;
+pub fn warm_due(last_ms: u64, now_ms: u64) -> bool {
+    last_ms == 0 || now_ms.saturating_sub(last_ms) >= WARM_MIN_GAP_MS
+}
+
+/// Called when a wake candidate is accepted: warm the cloud connections in the background (never blocks the wake path).
+pub fn warm_on_wake<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static LAST_WARM_MS: AtomicU64 = AtomicU64::new(0);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    let last = LAST_WARM_MS.load(Ordering::Relaxed);
+    if !warm_due(last, now) || LAST_WARM_MS.compare_exchange(last, now, Ordering::AcqRel, Ordering::Relaxed).is_err() {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move { warm_connections(&app).await });
 }
 
 /// Probe configured provider `/models` menus at startup (non-blocking).
@@ -867,4 +962,35 @@ mod tests {
     // Note: route_question() requires network access and API keys, so it
     // is not unit-tested here. Integration testing is done manually by
     // running NEXUS with real API keys and asking a general question.
+
+    #[test]
+    fn spoken_groq_gpt_oss_calls_ask_for_low_reasoning_and_nothing_else_does() {
+        let b = chat_body(GROQ_URL, "openai/gpt-oss-120b", "s", 300, "q", true);
+        assert_eq!(b["reasoning_effort"], "low");
+        assert_eq!(b["max_tokens"], 300);
+        // background work keeps the model's own reasoning (it asks for structured JSON)
+        assert!(chat_body(GROQ_URL, "openai/gpt-oss-120b", "s", 350, "q", false).get("reasoning_effort").is_none());
+        // models and providers not known to accept the field never get it (an unknown field is an HTTP 400)
+        assert!(chat_body(GROQ_URL, "qwen/qwen3-32b", "s", 300, "q", true).get("reasoning_effort").is_none());
+        assert!(chat_body(CEREBRAS_URL, CEREBRAS_MODEL, "s", 300, "q", true).get("reasoning_effort").is_none());
+    }
+
+    #[test]
+    fn a_spoken_turn_gives_each_provider_six_seconds_and_background_work_fifteen() {
+        assert_eq!(provider_timeout(true), Duration::from_secs(6));
+        assert_eq!(provider_timeout(false), Duration::from_secs(15));
+        assert!(SPOKEN_PROVIDER_TIMEOUT * 2 < Duration::from_secs(15), "two providers fit inside the cascade cap");
+    }
+
+    #[test]
+    fn the_shared_client_is_one_instance() {
+        assert!(std::ptr::eq(shared_client(), shared_client()));
+    }
+
+    #[test]
+    fn warm_ups_are_spaced() {
+        assert!(warm_due(0, 5));
+        assert!(!warm_due(1_000, 1_000 + WARM_MIN_GAP_MS - 1));
+        assert!(warm_due(1_000, 1_000 + WARM_MIN_GAP_MS));
+    }
 }

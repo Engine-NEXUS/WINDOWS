@@ -4728,6 +4728,8 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
             }
         }
         LAST_NEURAL_FIRE_MS.store(now_ms, std::sync::atomic::Ordering::Relaxed);
+        // open the cloud connections while the user is still speaking (rate-limited; never blocks this path)
+        crate::router::warm_on_wake(&app);
 
         // ── Stage-2 verifier dispatch ──────────────────────────────
         // The old body below fires immediately; it now runs ONLY when the

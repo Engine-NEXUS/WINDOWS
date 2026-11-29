@@ -42,41 +42,60 @@ const NETWORK_CHECK_TIMEOUT: Duration = Duration::from_secs(3);
 /// This is throttled to once per 30 seconds. If called within 30s of
 /// the last check, returns the cached result.
 pub async fn check_network() -> bool {
-    // Check if we need to re-check (throttle)
-    {
-        let last = LAST_NETWORK_CHECK.lock().unwrap();
-        if let Some(t) = *last {
-            if t.elapsed() < NETWORK_CHECK_INTERVAL {
-                return NETWORK_UP.load(Ordering::Relaxed);
+    let last = *LAST_NETWORK_CHECK.lock().unwrap();
+    match check_plan(last, Instant::now()) {
+        CheckPlan::UseCached => NETWORK_UP.load(Ordering::Relaxed),
+        // A stale answer is still the best guess for this turn: answer from it now and refresh behind the scenes, so
+        // a spoken turn never waits for a fresh HTTPS probe (up to NETWORK_CHECK_TIMEOUT) on its critical path.
+        CheckPlan::UseCachedAndRefresh => {
+            if !REFRESHING.swap(true, Ordering::AcqRel) {
+                tokio::spawn(async {
+                    probe_and_store().await;
+                    REFRESHING.store(false, Ordering::Release);
+                });
             }
+            NETWORK_UP.load(Ordering::Relaxed)
+        }
+        // Nothing is known yet (the first turn after start): this one must probe.
+        CheckPlan::ProbeNow => {
+            *LAST_NETWORK_CHECK.lock().unwrap() = Some(Instant::now());
+            probe_and_store().await
         }
     }
+}
 
-    // Update last check time
-    {
-        let mut last = LAST_NETWORK_CHECK.lock().unwrap();
-        *last = Some(Instant::now());
+/// A background refresh is already running (so a burst of turns starts one probe, not many).
+static REFRESHING: AtomicBool = AtomicBool::new(false);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckPlan {
+    UseCached,
+    UseCachedAndRefresh,
+    ProbeNow,
+}
+
+/// Pure: what `check_network` does given when the network was last probed.
+pub fn check_plan(last: Option<Instant>, now: Instant) -> CheckPlan {
+    match last {
+        None => CheckPlan::ProbeNow,
+        Some(t) if now.duration_since(t) < NETWORK_CHECK_INTERVAL => CheckPlan::UseCached,
+        Some(_) => CheckPlan::UseCachedAndRefresh,
     }
+}
 
-    // Actually check the network
+/// Probe now, store the answer and the up/down transition bookkeeping, return the answer.
+async fn probe_and_store() -> bool {
+    *LAST_NETWORK_CHECK.lock().unwrap() = Some(Instant::now());
     let up = crate::tts_edge::is_available().await;
-
     let was_up = NETWORK_UP.load(Ordering::Relaxed);
     NETWORK_UP.store(up, Ordering::Relaxed);
-
-    // Track network recovery
     if !was_up && up {
-        // Network just came back up
-        let mut recovered = NETWORK_RECOVERED_AT.lock().unwrap();
-        *recovered = Some(Instant::now());
+        *NETWORK_RECOVERED_AT.lock().unwrap() = Some(Instant::now());
         tracing::info!("[tts_net] network recovered — Kokoro will unload in 10 minutes");
     } else if was_up && !up {
-        // Network just went down
-        let mut recovered = NETWORK_RECOVERED_AT.lock().unwrap();
-        *recovered = None;
+        *NETWORK_RECOVERED_AT.lock().unwrap() = None;
         tracing::warn!("[tts_net] network down — falling back to Kokoro");
     }
-
     up
 }
 
@@ -433,5 +452,31 @@ mod tests {
             let mut recovered = NETWORK_RECOVERED_AT.lock().unwrap();
             *recovered = None;
         }
+    }
+
+    #[test]
+    fn a_turn_never_waits_for_a_probe_once_an_answer_exists() {
+        let now = Instant::now();
+        // never probed: the one case that must wait
+        assert_eq!(check_plan(None, now), CheckPlan::ProbeNow);
+        // fresh answer: use it
+        assert_eq!(check_plan(Some(now), now), CheckPlan::UseCached);
+        assert_eq!(check_plan(Some(now - Duration::from_secs(29)), now), CheckPlan::UseCached);
+        // stale answer: still used at once, refreshed in the background
+        assert_eq!(check_plan(Some(now - Duration::from_secs(31)), now), CheckPlan::UseCachedAndRefresh);
+        assert_eq!(check_plan(Some(now - Duration::from_secs(3600)), now), CheckPlan::UseCachedAndRefresh);
+    }
+
+    #[tokio::test]
+    async fn a_stale_answer_returns_immediately_without_waiting_for_the_probe() {
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        NETWORK_UP.store(true, Ordering::Relaxed);
+        REFRESHING.store(true, Ordering::Release); // a refresh is "already running": nothing is spawned or probed
+        *LAST_NETWORK_CHECK.lock().unwrap() = Some(Instant::now() - Duration::from_secs(120));
+        let started = Instant::now();
+        let up = check_network().await;
+        assert!(up, "the stale answer is returned");
+        assert!(started.elapsed() < Duration::from_millis(50), "took {:?}", started.elapsed());
+        REFRESHING.store(false, Ordering::Release);
     }
 }
