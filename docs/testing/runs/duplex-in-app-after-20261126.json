@@ -1,0 +1,2368 @@
+{
+  "started": "2026-11-26T12:44:12.914Z",
+  "scenarios": {
+    "A_today": {
+      "patch": {
+        "streamAnswers": false,
+        "edgeAudioStream": false,
+        "voiceProvider": "edge"
+      },
+      "rows": [
+        {
+          "text": "what is the capital of australia",
+          "invoke": "ok",
+          "result_ms": 674,
+          "result_stream": false,
+          "result_text": "The capital of Australia is Canberra, a planned city located in the Australian Capital Territory.",
+          "first_audio_ms": 700,
+          "answer_first_audio_ms": 700,
+          "pieces": [
+            {
+              "at_ms": 700,
+              "total_ms": 1872,
+              "words": "One moment sir"
+            },
+            {
+              "at_ms": 2370,
+              "total_ms": 2950,
+              "words": "The capital of Australia is Canberra,"
+            },
+            {
+              "at_ms": 2407,
+              "total_ms": 4215,
+              "words": "a planned city located in the Australian Capital Territory."
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 5,
+              "text": "One moment sir."
+            }
+          ],
+          "audio_pieces": 3,
+          "audio_total_ms": 9037,
+          "caption_words": 18,
+          "captions_after_stop": null,
+          "final_text": null,
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=2",
+              "INFO [TTS] Windows voice used (local voice still loading) - ready in 337 ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=2",
+              "INFO [TTS] Windows voice used (last resort: cloud and local voices both failed) - ready in 79 ms"
+            ],
+            "router": [
+              "INFO 9router: fast path succeeded via Groq in 625ms"
+            ],
+            "errors": [
+              "ERROR wake-word engine stopped: audio device not available after 30 attempts (60s): no input devices available"
+            ]
+          }
+        },
+        {
+          "text": "why is the sky blue",
+          "invoke": "ok",
+          "result_ms": 1084,
+          "result_stream": false,
+          "result_text": "Here is the response in the sidebar, sir.",
+          "first_audio_ms": 918,
+          "answer_first_audio_ms": 1976,
+          "pieces": [
+            {
+              "at_ms": 918,
+              "total_ms": 1872,
+              "words": "Working on it sir"
+            },
+            {
+              "at_ms": 1976,
+              "total_ms": 2472,
+              "words": "Here is the response in the sidebar sir"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 222,
+              "text": "Working on it sir."
+            }
+          ],
+          "audio_pieces": 2,
+          "audio_total_ms": 4344,
+          "caption_words": 12,
+          "captions_after_stop": null,
+          "final_text": null,
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=6",
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=8"
+            ],
+            "router": [
+              "INFO 9router: fast path succeeded via Groq in 818ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "what is compound interest",
+          "invoke": "ok",
+          "result_ms": 1083,
+          "result_stream": false,
+          "result_text": "The capital of Australia is Canberra. Compound interest is the growth of an investment where you earn interest on both the original principal and on previously earned interest, calculated as A = P(1 + r/n)^(nt).",
+          "first_audio_ms": 694,
+          "answer_first_audio_ms": 2634,
+          "pieces": [
+            {
+              "at_ms": 694,
+              "total_ms": 1872,
+              "words": "Right away sir"
+            },
+            {
+              "at_ms": 2634,
+              "total_ms": 2472,
+              "words": "The capital of Australia is Canberra"
+            },
+            {
+              "at_ms": 3124,
+              "total_ms": 12720,
+              "words": "Compound interest is the growth of an investment where you earn interest on both the original principal and on previously earned interest calculated as A = P 1 + r / n ^ nt"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 20,
+              "text": "Right away sir."
+            }
+          ],
+          "audio_pieces": 3,
+          "audio_total_ms": 17064,
+          "caption_words": 43,
+          "captions_after_stop": null,
+          "final_text": null,
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=10",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=2"
+            ],
+            "router": [
+              "INFO 9router: fast path succeeded via Groq in 1017ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "explain what an API is in simple words",
+          "invoke": "ok",
+          "result_ms": 771,
+          "result_stream": false,
+          "result_text": "Here is the response in the sidebar, sir.",
+          "first_audio_ms": 835,
+          "answer_first_audio_ms": 835,
+          "pieces": [
+            {
+              "at_ms": 835,
+              "total_ms": 2472,
+              "words": "Here is the response in the sidebar sir"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 225,
+              "text": "Let me check that sir."
+            }
+          ],
+          "audio_pieces": 1,
+          "audio_total_ms": 2472,
+          "caption_words": 8,
+          "captions_after_stop": null,
+          "final_text": null,
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=14"
+            ],
+            "router": [
+              "INFO 9router: fast path succeeded via Groq in 513ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "how many hours of sleep does an adult need",
+          "invoke": "ok",
+          "result_ms": 524,
+          "result_stream": false,
+          "result_text": "Adults generally need about 7 to 9 hours of sleep each night for optimal health and performance.",
+          "first_audio_ms": 1476,
+          "answer_first_audio_ms": 1476,
+          "pieces": [
+            {
+              "at_ms": 1476,
+              "total_ms": 6216,
+              "words": "Adults generally need about 7 to 9 hours of sleep each night for optimal health and performance"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 9,
+              "text": "Let me check that sir."
+            }
+          ],
+          "audio_pieces": 1,
+          "audio_total_ms": 6216,
+          "caption_words": 14,
+          "captions_after_stop": null,
+          "final_text": null,
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=16"
+            ],
+            "router": [
+              "INFO 9router: fast path succeeded via Groq in 469ms"
+            ],
+            "errors": []
+          }
+        }
+      ]
+    },
+    "B_edge_audio_stream": {
+      "patch": {
+        "streamAnswers": false,
+        "edgeAudioStream": true,
+        "voiceProvider": "edge"
+      },
+      "rows": [
+        {
+          "text": "what is the capital of australia",
+          "invoke": "ok",
+          "result_ms": 1038,
+          "result_stream": false,
+          "result_text": "The capital of Australia is Canberra, located in the Australian Capital Territory.",
+          "first_audio_ms": 1008,
+          "answer_first_audio_ms": 2380,
+          "pieces": [
+            {
+              "at_ms": 1008,
+              "total_ms": 1872,
+              "words": "Working on it sir"
+            },
+            {
+              "at_ms": 2380,
+              "total_ms": 120,
+              "words": "The"
+            },
+            {
+              "at_ms": 2380,
+              "total_ms": 408,
+              "words": "capital"
+            },
+            {
+              "at_ms": 2472,
+              "total_ms": 408,
+              "words": "of Australia"
+            },
+            {
+              "at_ms": 2605,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2742,
+              "total_ms": 408,
+              "words": "is Canberra"
+            },
+            {
+              "at_ms": 2742,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2745,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2746,
+              "total_ms": 408,
+              "words": "located"
+            },
+            {
+              "at_ms": 2748,
+              "total_ms": 408,
+              "words": "in the"
+            },
+            {
+              "at_ms": 2755,
+              "total_ms": 408,
+              "words": "Australian"
+            },
+            {
+              "at_ms": 2755,
+              "total_ms": 408,
+              "words": "Capital"
+            },
+            {
+              "at_ms": 2755,
+              "total_ms": 408,
+              "words": "Territory"
+            },
+            {
+              "at_ms": 2768,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2769,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2782,
+              "total_ms": 264,
+              "words": ""
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 326,
+              "text": "Working on it sir."
+            }
+          ],
+          "audio_pieces": 16,
+          "audio_total_ms": 7560,
+          "caption_words": 16,
+          "captions_after_stop": null,
+          "final_text": null,
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=18",
+              "INFO [TTS] edge audio streaming: first 120ms of audio after 293ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1"
+            ],
+            "router": [
+              "INFO 9router: fast path succeeded via Groq in 678ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "why is the sky blue",
+          "invoke": "ok",
+          "result_ms": 555,
+          "result_stream": false,
+          "result_text": "Here is the response in the sidebar, sir.",
+          "first_audio_ms": 621,
+          "answer_first_audio_ms": 621,
+          "pieces": [
+            {
+              "at_ms": 621,
+              "total_ms": 2472,
+              "words": "Here is the response in the sidebar sir"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 8,
+              "text": "Right away sir."
+            }
+          ],
+          "audio_pieces": 1,
+          "audio_total_ms": 2472,
+          "caption_words": 8,
+          "captions_after_stop": null,
+          "final_text": null,
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=22"
+            ],
+            "router": [
+              "INFO 9router: fast path succeeded via Groq in 508ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "what is compound interest",
+          "invoke": "ok",
+          "result_ms": 938,
+          "result_stream": false,
+          "result_text": "Here is the response in the sidebar, sir.",
+          "first_audio_ms": 894,
+          "answer_first_audio_ms": 1981,
+          "pieces": [
+            {
+              "at_ms": 894,
+              "total_ms": 1872,
+              "words": "Right away sir"
+            },
+            {
+              "at_ms": 1981,
+              "total_ms": 2472,
+              "words": "Here is the response in the sidebar sir"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 241,
+              "text": "Right away sir."
+            }
+          ],
+          "audio_pieces": 2,
+          "audio_total_ms": 4344,
+          "caption_words": 11,
+          "captions_after_stop": null,
+          "final_text": null,
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=24",
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=26"
+            ],
+            "router": [
+              "INFO 9router: fast path succeeded via Groq in 646ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "explain what an API is in simple words",
+          "invoke": "ok",
+          "result_ms": 696,
+          "result_stream": false,
+          "result_text": "An API (Application Programming Interface) is like a menu that lets one program request specific data or actions from another program without needing to know how it works inside.",
+          "first_audio_ms": 690,
+          "answer_first_audio_ms": 2696,
+          "pieces": [
+            {
+              "at_ms": 690,
+              "total_ms": 1872,
+              "words": "Let me check that sir"
+            },
+            {
+              "at_ms": 2696,
+              "total_ms": 120,
+              "words": "An"
+            },
+            {
+              "at_ms": 2696,
+              "total_ms": 408,
+              "words": "API"
+            },
+            {
+              "at_ms": 2742,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2742,
+              "total_ms": 408,
+              "words": "Application"
+            },
+            {
+              "at_ms": 2760,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2762,
+              "total_ms": 408,
+              "words": "Programming"
+            },
+            {
+              "at_ms": 2764,
+              "total_ms": 408,
+              "words": "Interface"
+            },
+            {
+              "at_ms": 2768,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2774,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2777,
+              "total_ms": 408,
+              "words": "is like a"
+            },
+            {
+              "at_ms": 2781,
+              "total_ms": 408,
+              "words": "menu"
+            },
+            {
+              "at_ms": 2784,
+              "total_ms": 408,
+              "words": "that lets"
+            },
+            {
+              "at_ms": 2788,
+              "total_ms": 408,
+              "words": "one program"
+            },
+            {
+              "at_ms": 2791,
+              "total_ms": 408,
+              "words": "request"
+            },
+            {
+              "at_ms": 2795,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2798,
+              "total_ms": 408,
+              "words": "specific"
+            },
+            {
+              "at_ms": 2801,
+              "total_ms": 408,
+              "words": "data"
+            },
+            {
+              "at_ms": 2804,
+              "total_ms": 408,
+              "words": "or"
+            },
+            {
+              "at_ms": 2881,
+              "total_ms": 408,
+              "words": "actions"
+            },
+            {
+              "at_ms": 2881,
+              "total_ms": 408,
+              "words": "from another"
+            },
+            {
+              "at_ms": 2884,
+              "total_ms": 408,
+              "words": "program"
+            },
+            {
+              "at_ms": 2885,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2891,
+              "total_ms": 408,
+              "words": "without"
+            },
+            {
+              "at_ms": 2893,
+              "total_ms": 408,
+              "words": "needing to"
+            },
+            {
+              "at_ms": 2897,
+              "total_ms": 408,
+              "words": "know how"
+            },
+            {
+              "at_ms": 2900,
+              "total_ms": 408,
+              "words": "it works"
+            },
+            {
+              "at_ms": 2904,
+              "total_ms": 408,
+              "words": "inside"
+            },
+            {
+              "at_ms": 2907,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2907,
+              "total_ms": 192,
+              "words": ""
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 19,
+              "text": "Let me check that sir."
+            }
+          ],
+          "audio_pieces": 30,
+          "audio_total_ms": 13200,
+          "caption_words": 34,
+          "captions_after_stop": null,
+          "final_text": null,
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=28",
+              "INFO [TTS] edge audio streaming: first 120ms of audio after 880ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1"
+            ],
+            "router": [
+              "INFO 9router: fast path succeeded via Groq in 638ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "how many hours of sleep does an adult need",
+          "invoke": "ok",
+          "result_ms": 1071,
+          "result_stream": false,
+          "result_text": "Adults typically need about 7 to 9 hours of sleep each night, though individual needs can vary slightly based on health, lifestyle, and age.",
+          "first_audio_ms": 883,
+          "answer_first_audio_ms": 2255,
+          "pieces": [
+            {
+              "at_ms": 883,
+              "total_ms": 1872,
+              "words": "Let me check that sir"
+            },
+            {
+              "at_ms": 2255,
+              "total_ms": 120,
+              "words": "Adults"
+            },
+            {
+              "at_ms": 2255,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2272,
+              "total_ms": 408,
+              "words": "typically"
+            },
+            {
+              "at_ms": 2273,
+              "total_ms": 408,
+              "words": "need about"
+            },
+            {
+              "at_ms": 2372,
+              "total_ms": 408,
+              "words": "7 to 9 hours"
+            },
+            {
+              "at_ms": 2373,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2483,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2483,
+              "total_ms": 408,
+              "words": "of sleep"
+            },
+            {
+              "at_ms": 2584,
+              "total_ms": 408,
+              "words": "each"
+            },
+            {
+              "at_ms": 2585,
+              "total_ms": 408,
+              "words": "night"
+            },
+            {
+              "at_ms": 2686,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2846,
+              "total_ms": 312,
+              "words": ""
+            },
+            {
+              "at_ms": 3845,
+              "total_ms": 5184,
+              "words": "though individual needs can vary slightly based on health lifestyle and age"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 209,
+              "text": "Let me check that sir."
+            }
+          ],
+          "audio_pieces": 14,
+          "audio_total_ms": 11568,
+          "caption_words": 26,
+          "captions_after_stop": null,
+          "final_text": null,
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=32",
+              "INFO [TTS] edge audio streaming: first 120ms of audio after 261ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=2"
+            ],
+            "router": [
+              "INFO 9router: fast path succeeded via Groq in 811ms"
+            ],
+            "errors": []
+          }
+        }
+      ]
+    },
+    "C_both": {
+      "patch": {
+        "streamAnswers": true,
+        "edgeAudioStream": true,
+        "voiceProvider": "edge"
+      },
+      "rows": [
+        {
+          "text": "what is the capital of australia",
+          "invoke": "ok",
+          "result_ms": 559,
+          "result_stream": true,
+          "result_text": "The capital of Australia is Canberra, located in the Australian Capital Territory.",
+          "first_audio_ms": 838,
+          "answer_first_audio_ms": 838,
+          "pieces": [
+            {
+              "at_ms": 838,
+              "total_ms": 120,
+              "words": "The"
+            },
+            {
+              "at_ms": 838,
+              "total_ms": 408,
+              "words": "capital"
+            },
+            {
+              "at_ms": 838,
+              "total_ms": 408,
+              "words": "of Australia"
+            },
+            {
+              "at_ms": 838,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 841,
+              "total_ms": 408,
+              "words": "is Canberra"
+            },
+            {
+              "at_ms": 841,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 964,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 964,
+              "total_ms": 408,
+              "words": "located"
+            },
+            {
+              "at_ms": 1082,
+              "total_ms": 408,
+              "words": "in the"
+            },
+            {
+              "at_ms": 1083,
+              "total_ms": 408,
+              "words": "Australian"
+            },
+            {
+              "at_ms": 1203,
+              "total_ms": 408,
+              "words": "Capital"
+            },
+            {
+              "at_ms": 1207,
+              "total_ms": 408,
+              "words": "Territory"
+            },
+            {
+              "at_ms": 1208,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1228,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1339,
+              "total_ms": 264,
+              "words": ""
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 4,
+              "text": "Right away sir."
+            }
+          ],
+          "audio_pieces": 15,
+          "audio_total_ms": 5688,
+          "caption_words": 12,
+          "captions_after_stop": null,
+          "final_text": "The capital of Australia is Canberra, located in the Australian Capital Territory.",
+          "log": {
+            "tts": [
+              "INFO [TTS] streamed answer: speaking clauses as they arrive",
+              "[SUB-PROC] SubCenter Knowledge streamed response (82 chars, request_id=662274dd75f1)",
+              "INFO [TTS] edge audio streaming: first 120ms of audio after 215ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1"
+            ],
+            "router": [
+              "INFO 9router: streamed via Groq openai/gpt-oss-120b (1 clauses, first after 545ms)",
+              "[SUB-PROC] streamed answer via Groq openai/gpt-oss-120b: 1 clauses, first after 545ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "why is the sky blue",
+          "invoke": "ok",
+          "result_ms": 854,
+          "result_stream": true,
+          "result_text": "The sky appears blue because molecules in the atmosphere scatter short‑wavelength blue light from the sun more efficiently than longer red wavelengths, a process called Rayleigh scattering,",
+          "first_audio_ms": 871,
+          "answer_first_audio_ms": 871,
+          "pieces": [
+            {
+              "at_ms": 871,
+              "total_ms": 1872,
+              "words": "Let me check that sir"
+            },
+            {
+              "at_ms": 2493,
+              "total_ms": 120,
+              "words": "The"
+            },
+            {
+              "at_ms": 2494,
+              "total_ms": 408,
+              "words": "sky appears"
+            },
+            {
+              "at_ms": 2494,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2495,
+              "total_ms": 408,
+              "words": "blue because"
+            },
+            {
+              "at_ms": 2495,
+              "total_ms": 408,
+              "words": "molecules"
+            },
+            {
+              "at_ms": 2495,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2495,
+              "total_ms": 408,
+              "words": "in the atmosphere"
+            },
+            {
+              "at_ms": 2516,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2520,
+              "total_ms": 408,
+              "words": "scatter"
+            },
+            {
+              "at_ms": 2525,
+              "total_ms": 408,
+              "words": "short‑wavelength"
+            },
+            {
+              "at_ms": 2525,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2525,
+              "total_ms": 408,
+              "words": "blue"
+            },
+            {
+              "at_ms": 2588,
+              "total_ms": 408,
+              "words": "light from"
+            },
+            {
+              "at_ms": 2593,
+              "total_ms": 408,
+              "words": "the sun"
+            },
+            {
+              "at_ms": 2594,
+              "total_ms": 408,
+              "words": "more efficiently"
+            },
+            {
+              "at_ms": 2594,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2596,
+              "total_ms": 408,
+              "words": "than"
+            },
+            {
+              "at_ms": 2648,
+              "total_ms": 408,
+              "words": "longer"
+            },
+            {
+              "at_ms": 2690,
+              "total_ms": 408,
+              "words": "red wavelengths"
+            },
+            {
+              "at_ms": 2692,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2694,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2762,
+              "total_ms": 408,
+              "words": "a process"
+            },
+            {
+              "at_ms": 2762,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2769,
+              "total_ms": 408,
+              "words": "called Rayleigh"
+            },
+            {
+              "at_ms": 2769,
+              "total_ms": 408,
+              "words": "scattering"
+            },
+            {
+              "at_ms": 2791,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2794,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2794,
+              "total_ms": 144,
+              "words": ""
+            },
+            {
+              "at_ms": 3084,
+              "total_ms": 3624,
+              "words": "so our eyes receive more blue light from every direction"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 195,
+              "text": "Let me check that sir."
+            }
+          ],
+          "audio_pieces": 30,
+          "audio_total_ms": 16368,
+          "caption_words": 42,
+          "captions_after_stop": null,
+          "final_text": "The sky appears blue because molecules in the atmosphere scatter short‑wavelength blue light from the sun more efficiently than longer red wavelengths, a process called Rayleigh scattering, so our eyes receive more blue light from every direction.",
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=38",
+              "[SUB-PROC] SubCenter Knowledge streamed response (249 chars, request_id=2fb28c9b8153)",
+              "INFO [TTS] streamed answer: speaking clauses as they arrive",
+              "INFO [TTS] edge audio streaming: first 120ms of audio after 533ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1"
+            ],
+            "router": [
+              "INFO 9router: streamed via Groq openai/gpt-oss-120b (2 clauses, first after 649ms)",
+              "[SUB-PROC] streamed answer via Groq openai/gpt-oss-120b: 2 clauses, first after 649ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "what is compound interest",
+          "invoke": "ok",
+          "result_ms": 698,
+          "result_stream": true,
+          "result_text": "Compound interest is the growth of an investment where you earn interest on both the original principal and on any interest that has already been added,",
+          "first_audio_ms": 659,
+          "answer_first_audio_ms": 2031,
+          "pieces": [
+            {
+              "at_ms": 659,
+              "total_ms": 1872,
+              "words": "Let me check that sir"
+            },
+            {
+              "at_ms": 2031,
+              "total_ms": 120,
+              "words": "Compound"
+            },
+            {
+              "at_ms": 2031,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2094,
+              "total_ms": 408,
+              "words": "interest"
+            },
+            {
+              "at_ms": 2098,
+              "total_ms": 408,
+              "words": "is"
+            },
+            {
+              "at_ms": 2118,
+              "total_ms": 408,
+              "words": "the growth"
+            },
+            {
+              "at_ms": 2118,
+              "total_ms": 408,
+              "words": "of an investment"
+            },
+            {
+              "at_ms": 2122,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2123,
+              "total_ms": 408,
+              "words": "where you earn"
+            },
+            {
+              "at_ms": 2162,
+              "total_ms": 408,
+              "words": "interest"
+            },
+            {
+              "at_ms": 2167,
+              "total_ms": 408,
+              "words": "on"
+            },
+            {
+              "at_ms": 2167,
+              "total_ms": 408,
+              "words": "both the"
+            },
+            {
+              "at_ms": 2169,
+              "total_ms": 408,
+              "words": "original"
+            },
+            {
+              "at_ms": 2238,
+              "total_ms": 408,
+              "words": "principal"
+            },
+            {
+              "at_ms": 2238,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2241,
+              "total_ms": 408,
+              "words": "and on"
+            },
+            {
+              "at_ms": 2242,
+              "total_ms": 408,
+              "words": "any interest"
+            },
+            {
+              "at_ms": 2245,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2326,
+              "total_ms": 408,
+              "words": "that has"
+            },
+            {
+              "at_ms": 2356,
+              "total_ms": 408,
+              "words": "already"
+            },
+            {
+              "at_ms": 2356,
+              "total_ms": 408,
+              "words": "been added"
+            },
+            {
+              "at_ms": 2461,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2464,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2465,
+              "total_ms": 144,
+              "words": ""
+            },
+            {
+              "at_ms": 2912,
+              "total_ms": 3504,
+              "words": "causing the amount to increase exponentially over time"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 4,
+              "text": "Let me check that sir."
+            }
+          ],
+          "audio_pieces": 25,
+          "audio_total_ms": 14208,
+          "caption_words": 39,
+          "captions_after_stop": null,
+          "final_text": "Compound interest is the growth of an investment where you earn interest on both the original principal and on any interest that has already been added, causing the amount to increase exponentially over time.",
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=42",
+              "[SUB-PROC] SubCenter Knowledge streamed response (208 chars, request_id=7545b5268876)",
+              "INFO [TTS] streamed answer: speaking clauses as they arrive",
+              "INFO [TTS] edge audio streaming: first 120ms of audio after 258ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1"
+            ],
+            "router": [
+              "INFO 9router: streamed via Groq openai/gpt-oss-120b (2 clauses, first after 682ms)",
+              "[SUB-PROC] streamed answer via Groq openai/gpt-oss-120b: 2 clauses, first after 682ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "explain what an API is in simple words",
+          "invoke": "ok",
+          "result_ms": 699,
+          "result_stream": true,
+          "result_text": "An API, or Application Programming Interface, is like a simple menu that lets one software program ask another for specific data or actions without needing to know how the other program works internally.",
+          "first_audio_ms": 1302,
+          "answer_first_audio_ms": 1302,
+          "pieces": [
+            {
+              "at_ms": 1302,
+              "total_ms": 120,
+              "words": "An"
+            },
+            {
+              "at_ms": 1303,
+              "total_ms": 408,
+              "words": "API"
+            },
+            {
+              "at_ms": 1303,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1303,
+              "total_ms": 408,
+              "words": "or"
+            },
+            {
+              "at_ms": 1303,
+              "total_ms": 408,
+              "words": "Application"
+            },
+            {
+              "at_ms": 1303,
+              "total_ms": 408,
+              "words": "Programming"
+            },
+            {
+              "at_ms": 1304,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1304,
+              "total_ms": 408,
+              "words": "Interface"
+            },
+            {
+              "at_ms": 1305,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1305,
+              "total_ms": 408,
+              "words": "is like"
+            },
+            {
+              "at_ms": 1305,
+              "total_ms": 408,
+              "words": "a simple"
+            },
+            {
+              "at_ms": 1305,
+              "total_ms": 408,
+              "words": "menu"
+            },
+            {
+              "at_ms": 1305,
+              "total_ms": 408,
+              "words": "that lets"
+            },
+            {
+              "at_ms": 1305,
+              "total_ms": 408,
+              "words": "one"
+            },
+            {
+              "at_ms": 1375,
+              "total_ms": 408,
+              "words": "software"
+            },
+            {
+              "at_ms": 1375,
+              "total_ms": 408,
+              "words": "program"
+            },
+            {
+              "at_ms": 1378,
+              "total_ms": 408,
+              "words": "ask"
+            },
+            {
+              "at_ms": 1378,
+              "total_ms": 408,
+              "words": "another"
+            },
+            {
+              "at_ms": 1386,
+              "total_ms": 408,
+              "words": "for specific"
+            },
+            {
+              "at_ms": 1388,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1390,
+              "total_ms": 408,
+              "words": "data"
+            },
+            {
+              "at_ms": 1390,
+              "total_ms": 408,
+              "words": "or actions"
+            },
+            {
+              "at_ms": 1390,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1391,
+              "total_ms": 408,
+              "words": "without"
+            },
+            {
+              "at_ms": 1406,
+              "total_ms": 408,
+              "words": "needing"
+            },
+            {
+              "at_ms": 1407,
+              "total_ms": 408,
+              "words": "to know how"
+            },
+            {
+              "at_ms": 1410,
+              "total_ms": 408,
+              "words": "the other"
+            },
+            {
+              "at_ms": 1437,
+              "total_ms": 408,
+              "words": "program"
+            },
+            {
+              "at_ms": 1495,
+              "total_ms": 408,
+              "words": "works internally"
+            },
+            {
+              "at_ms": 1497,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1498,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1500,
+              "total_ms": 192,
+              "words": ""
+            },
+            {
+              "at_ms": 2048,
+              "total_ms": 6888,
+              "words": "It defines the requests you can make and the format of the responses enabling different apps to talk to each other easily"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 243,
+              "text": "Working on it sir."
+            }
+          ],
+          "audio_pieces": 33,
+          "audio_total_ms": 19440,
+          "caption_words": 55,
+          "captions_after_stop": null,
+          "final_text": "An API, or Application Programming Interface, is like a simple menu that lets one software program ask another for specific data or actions without needing to know how the other program works internally. It defines the requests you can make and the format of the responses, enabling different apps to talk to each other easily.",
+          "log": {
+            "tts": [
+              "INFO [TTS] streamed answer: speaking clauses as they arrive",
+              "[SUB-PROC] SubCenter Knowledge streamed response (327 chars, request_id=4108ed8a999e)",
+              "INFO [TTS] edge audio streaming: first 120ms of audio after 543ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1"
+            ],
+            "router": [
+              "INFO 9router: streamed via Groq openai/gpt-oss-120b (2 clauses, first after 448ms)",
+              "[SUB-PROC] streamed answer via Groq openai/gpt-oss-120b: 2 clauses, first after 448ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "how many hours of sleep does an adult need",
+          "invoke": "ok",
+          "result_ms": 473,
+          "result_stream": true,
+          "result_text": "Adults generally need 7 to 9 hours of sleep per night,",
+          "first_audio_ms": 844,
+          "answer_first_audio_ms": 844,
+          "pieces": [
+            {
+              "at_ms": 844,
+              "total_ms": 120,
+              "words": "Adults"
+            },
+            {
+              "at_ms": 844,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 937,
+              "total_ms": 408,
+              "words": "generally"
+            },
+            {
+              "at_ms": 1051,
+              "total_ms": 408,
+              "words": "need 7 to 9 hours"
+            },
+            {
+              "at_ms": 1172,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1173,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1174,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1177,
+              "total_ms": 408,
+              "words": "of sleep"
+            },
+            {
+              "at_ms": 1182,
+              "total_ms": 408,
+              "words": "per night"
+            },
+            {
+              "at_ms": 1195,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1312,
+              "total_ms": 336,
+              "words": ""
+            },
+            {
+              "at_ms": 1754,
+              "total_ms": 5040,
+              "words": "though some may feel rested with slightly less or more depending on individual factors"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 4,
+              "text": "Let me check that sir."
+            }
+          ],
+          "audio_pieces": 12,
+          "audio_total_ms": 9168,
+          "caption_words": 22,
+          "captions_after_stop": null,
+          "final_text": "Adults generally need 7 to 9 hours of sleep per night, though some may feel rested with slightly less or more depending on individual factors.",
+          "log": {
+            "tts": [
+              "INFO [TTS] streamed answer: speaking clauses as they arrive",
+              "[SUB-PROC] SubCenter Knowledge streamed response (142 chars, request_id=55de2395ef56)",
+              "INFO [TTS] edge audio streaming: first 120ms of audio after 284ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1"
+            ],
+            "router": [
+              "INFO 9router: streamed via Groq openai/gpt-oss-120b (2 clauses, first after 457ms)",
+              "[SUB-PROC] streamed answer via Groq openai/gpt-oss-120b: 2 clauses, first after 457ms"
+            ],
+            "errors": []
+          }
+        }
+      ]
+    },
+    "D_short_local_replies": {
+      "patch": {
+        "streamAnswers": true,
+        "edgeAudioStream": true,
+        "voiceProvider": "edge"
+      },
+      "rows": [
+        {
+          "text": "hello",
+          "invoke": "ok",
+          "result_ms": null,
+          "result_stream": false,
+          "result_text": null,
+          "first_audio_ms": null,
+          "answer_first_audio_ms": null,
+          "pieces": [],
+          "acks": [],
+          "audio_pieces": 0,
+          "audio_total_ms": 0,
+          "caption_words": 0,
+          "captions_after_stop": null,
+          "final_text": null,
+          "log": {
+            "tts": [],
+            "router": [],
+            "errors": []
+          }
+        },
+        {
+          "text": "thank you",
+          "invoke": "ok",
+          "result_ms": null,
+          "result_stream": false,
+          "result_text": null,
+          "first_audio_ms": null,
+          "answer_first_audio_ms": null,
+          "pieces": [],
+          "acks": [],
+          "audio_pieces": 0,
+          "audio_total_ms": 0,
+          "caption_words": 0,
+          "captions_after_stop": null,
+          "final_text": null,
+          "log": {
+            "tts": [],
+            "router": [],
+            "errors": []
+          }
+        }
+      ]
+    },
+    "E_stop_mid_answer": {
+      "patch": {
+        "streamAnswers": true,
+        "edgeAudioStream": true,
+        "voiceProvider": "edge"
+      },
+      "rows": [
+        {
+          "text": "explain in detail, in at least eight sentences, how the internet routes a message across the world",
+          "invoke": "ok",
+          "result_ms": 1088,
+          "result_stream": true,
+          "result_text": "When you send data, your device breaks it into packets that travel to the nearest router,",
+          "first_audio_ms": 903,
+          "answer_first_audio_ms": 2562,
+          "pieces": [
+            {
+              "at_ms": 903,
+              "total_ms": 1872,
+              "words": "Working on it sir"
+            },
+            {
+              "at_ms": 2562,
+              "total_ms": 120,
+              "words": "When"
+            },
+            {
+              "at_ms": 2562,
+              "total_ms": 408,
+              "words": "you send"
+            },
+            {
+              "at_ms": 2563,
+              "total_ms": 408,
+              "words": "data"
+            },
+            {
+              "at_ms": 2563,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2563,
+              "total_ms": 408,
+              "words": "your device"
+            },
+            {
+              "at_ms": 2564,
+              "total_ms": 408,
+              "words": "breaks"
+            },
+            {
+              "at_ms": 2564,
+              "total_ms": 408,
+              "words": "it into"
+            },
+            {
+              "at_ms": 2564,
+              "total_ms": 408,
+              "words": "packets"
+            },
+            {
+              "at_ms": 2564,
+              "total_ms": 408,
+              "words": "that"
+            },
+            {
+              "at_ms": 2564,
+              "total_ms": 408,
+              "words": "travel"
+            },
+            {
+              "at_ms": 2564,
+              "total_ms": 408,
+              "words": "to the nearest"
+            },
+            {
+              "at_ms": 2564,
+              "total_ms": 408,
+              "words": "router"
+            },
+            {
+              "at_ms": 2565,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2565,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2566,
+              "total_ms": 120,
+              "words": ""
+            },
+            {
+              "at_ms": 3117,
+              "total_ms": 12024,
+              "words": "which looks at the packet’s destination IP address and forwards it toward the next hop along the most efficient path often using the Border Gateway Protocol to choose routes between autonomous networks"
+            },
+            {
+              "at_ms": 3733,
+              "total_ms": 15000,
+              "words": "Each subsequent router repeats this process moving the packets across regional national and undersea fiber‑optic links until they reach the destination’s local network where the receiving device reassembles the packets into the original message"
+            },
+            {
+              "at_ms": 4133,
+              "total_ms": 7752,
+              "words": "Throughout the journey error‑checking and retransmission mechanisms ensure the data arrives intact despite the many hops"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 238,
+              "text": "Working on it sir."
+            }
+          ],
+          "audio_pieces": 19,
+          "audio_total_ms": 42192,
+          "caption_words": 102,
+          "captions_after_stop": 18,
+          "final_text": "When you send data, your device breaks it into packets that travel to the nearest router, which looks at the packet’s destination IP address and forwards it toward the next hop along the most efficient path, often using the Border Gateway Protocol to choose routes between autonomous networks. Each subsequent router repeats this process, moving the packets across regional, national, and undersea fiber‑optic links until they reach the destination’s local network, where the receiving device reassembles the packets into the original message. Throughout the journey, error‑checking and retransmission mechanisms ensure the data arrives intact despite the many hops.",
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=50",
+              "[SUB-PROC] SubCenter Knowledge streamed response (674 chars, request_id=81f523ce2589)",
+              "INFO [TTS] streamed answer: speaking clauses as they arrive",
+              "INFO [TTS] edge audio streaming: first 120ms of audio after 522ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1"
+            ],
+            "router": [
+              "INFO 9router: streamed via Groq openai/gpt-oss-120b (4 clauses, first after 840ms)",
+              "[SUB-PROC] streamed answer via Groq openai/gpt-oss-120b: 4 clauses, first after 840ms"
+            ],
+            "errors": []
+          }
+        }
+      ]
+    },
+    "F_groq_voice_falls_to_edge": {
+      "patch": {
+        "streamAnswers": true,
+        "edgeAudioStream": true,
+        "voiceProvider": "groq"
+      },
+      "rows": [
+        {
+          "text": "what is the capital of australia",
+          "invoke": "ok",
+          "result_ms": 599,
+          "result_stream": true,
+          "result_text": "The capital of Australia is Canberra, situated in the Australian Capital Territory.",
+          "first_audio_ms": 931,
+          "answer_first_audio_ms": 931,
+          "pieces": [
+            {
+              "at_ms": 931,
+              "total_ms": 120,
+              "words": "The"
+            },
+            {
+              "at_ms": 931,
+              "total_ms": 408,
+              "words": "capital"
+            },
+            {
+              "at_ms": 944,
+              "total_ms": 408,
+              "words": "of Australia"
+            },
+            {
+              "at_ms": 946,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 969,
+              "total_ms": 408,
+              "words": "is Canberra"
+            },
+            {
+              "at_ms": 970,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 970,
+              "total_ms": 408,
+              "words": "situated"
+            },
+            {
+              "at_ms": 970,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1091,
+              "total_ms": 408,
+              "words": "in the Australian"
+            },
+            {
+              "at_ms": 1092,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1214,
+              "total_ms": 408,
+              "words": "Capital"
+            },
+            {
+              "at_ms": 1214,
+              "total_ms": 408,
+              "words": "Territory"
+            },
+            {
+              "at_ms": 1338,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1338,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1338,
+              "total_ms": 96,
+              "words": ""
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 4,
+              "text": "Working on it sir."
+            }
+          ],
+          "audio_pieces": 15,
+          "audio_total_ms": 5520,
+          "caption_words": 12,
+          "captions_after_stop": null,
+          "final_text": "The capital of Australia is Canberra, situated in the Australian Capital Territory.",
+          "log": {
+            "tts": [
+              "INFO [TTS] streamed answer: speaking clauses as they arrive",
+              "[SUB-PROC] SubCenter Knowledge streamed response (83 chars, request_id=7d001f3304ce)",
+              "WARN [TTS] chosen voice Groq failed (the account must accept this voice model's terms first (Groq: console.groq.com)); speaking with Edge",
+              "INFO [TTS] edge audio streaming: first 120ms of audio after 224ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1"
+            ],
+            "router": [
+              "INFO 9router: streamed via Groq openai/gpt-oss-120b (1 clauses, first after 585ms)",
+              "[SUB-PROC] streamed answer via Groq openai/gpt-oss-120b: 1 clauses, first after 585ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "why is the sky blue",
+          "invoke": "ok",
+          "result_ms": 787,
+          "result_stream": true,
+          "result_text": "The sky looks blue because tiny air molecules scatter short‑wavelength blue light from the sun more efficiently than longer red wavelengths, a phenomenon called Rayleigh scattering,",
+          "first_audio_ms": 659,
+          "answer_first_audio_ms": 2013,
+          "pieces": [
+            {
+              "at_ms": 659,
+              "total_ms": 1872,
+              "words": "Working on it sir"
+            },
+            {
+              "at_ms": 2013,
+              "total_ms": 120,
+              "words": "The"
+            },
+            {
+              "at_ms": 2013,
+              "total_ms": 408,
+              "words": "sky"
+            },
+            {
+              "at_ms": 2102,
+              "total_ms": 408,
+              "words": "looks blue"
+            },
+            {
+              "at_ms": 2232,
+              "total_ms": 408,
+              "words": "because"
+            },
+            {
+              "at_ms": 2232,
+              "total_ms": 408,
+              "words": "tiny"
+            },
+            {
+              "at_ms": 2350,
+              "total_ms": 408,
+              "words": "air"
+            },
+            {
+              "at_ms": 2351,
+              "total_ms": 408,
+              "words": "molecules"
+            },
+            {
+              "at_ms": 2351,
+              "total_ms": 408,
+              "words": "scatter"
+            },
+            {
+              "at_ms": 2352,
+              "total_ms": 408,
+              "words": "short‑wavelength"
+            },
+            {
+              "at_ms": 2352,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2352,
+              "total_ms": 408,
+              "words": "blue"
+            },
+            {
+              "at_ms": 2352,
+              "total_ms": 408,
+              "words": "light"
+            },
+            {
+              "at_ms": 2353,
+              "total_ms": 408,
+              "words": "from the sun"
+            },
+            {
+              "at_ms": 2396,
+              "total_ms": 408,
+              "words": "more"
+            },
+            {
+              "at_ms": 2398,
+              "total_ms": 408,
+              "words": "efficiently"
+            },
+            {
+              "at_ms": 2398,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2398,
+              "total_ms": 408,
+              "words": "than longer"
+            },
+            {
+              "at_ms": 2398,
+              "total_ms": 408,
+              "words": "red"
+            },
+            {
+              "at_ms": 2398,
+              "total_ms": 408,
+              "words": "wavelengths"
+            },
+            {
+              "at_ms": 2398,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2398,
+              "total_ms": 408,
+              "words": "a phenomenon"
+            },
+            {
+              "at_ms": 2398,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2398,
+              "total_ms": 408,
+              "words": "called"
+            },
+            {
+              "at_ms": 2398,
+              "total_ms": 408,
+              "words": "Rayleigh"
+            },
+            {
+              "at_ms": 2398,
+              "total_ms": 408,
+              "words": "scattering"
+            },
+            {
+              "at_ms": 2398,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2398,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2398,
+              "total_ms": 96,
+              "words": ""
+            },
+            {
+              "at_ms": 2960,
+              "total_ms": 4128,
+              "words": "so our eyes receive predominantly blue light from every direction"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 4,
+              "text": "Working on it sir."
+            }
+          ],
+          "audio_pieces": 30,
+          "audio_total_ms": 16824,
+          "caption_words": 40,
+          "captions_after_stop": null,
+          "final_text": "The sky looks blue because tiny air molecules scatter short‑wavelength blue light from the sun more efficiently than longer red wavelengths, a phenomenon called Rayleigh scattering, so our eyes receive predominantly blue light from every direction.",
+          "log": {
+            "tts": [
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1",
+              "[SUB-PROC] SubCenter Knowledge streamed response (250 chars, request_id=2cc3299686d3)",
+              "INFO [TTS] streamed answer: speaking clauses as they arrive",
+              "INFO [TTS] edge audio streaming: first 120ms of audio after 256ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1"
+            ],
+            "router": [
+              "INFO 9router: streamed via Groq openai/gpt-oss-120b (2 clauses, first after 761ms)",
+              "[SUB-PROC] streamed answer via Groq openai/gpt-oss-120b: 2 clauses, first after 761ms"
+            ],
+            "errors": []
+          }
+        }
+      ]
+    },
+    "G_elevenlabs_without_key": {
+      "patch": {
+        "streamAnswers": true,
+        "edgeAudioStream": true,
+        "voiceProvider": "elevenlabs"
+      },
+      "rows": [
+        {
+          "text": "what is the capital of australia",
+          "invoke": "ok",
+          "result_ms": 743,
+          "result_stream": true,
+          "result_text": "The capital of Australia is Canberra, a planned city located in the Australian Capital Territory.",
+          "first_audio_ms": 1041,
+          "answer_first_audio_ms": 1041,
+          "pieces": [
+            {
+              "at_ms": 1041,
+              "total_ms": 120,
+              "words": "The"
+            },
+            {
+              "at_ms": 1041,
+              "total_ms": 408,
+              "words": "capital"
+            },
+            {
+              "at_ms": 1041,
+              "total_ms": 408,
+              "words": "of Australia"
+            },
+            {
+              "at_ms": 1041,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1041,
+              "total_ms": 408,
+              "words": "is Canberra"
+            },
+            {
+              "at_ms": 1041,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1041,
+              "total_ms": 408,
+              "words": "a"
+            },
+            {
+              "at_ms": 1041,
+              "total_ms": 408,
+              "words": "planned"
+            },
+            {
+              "at_ms": 1041,
+              "total_ms": 408,
+              "words": "city located"
+            },
+            {
+              "at_ms": 1041,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1041,
+              "total_ms": 408,
+              "words": "in the Australian"
+            },
+            {
+              "at_ms": 1041,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1177,
+              "total_ms": 408,
+              "words": "Capital"
+            },
+            {
+              "at_ms": 1299,
+              "total_ms": 408,
+              "words": "Territory"
+            },
+            {
+              "at_ms": 1341,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1426,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 1426,
+              "total_ms": 216,
+              "words": ""
+            },
+            {
+              "at_ms": 1831,
+              "total_ms": 6552,
+              "words": "It was selected in 1908 as a compromise between Sydney and Melbourne the two largest cities"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 246,
+              "text": "Working on it sir."
+            }
+          ],
+          "audio_pieces": 18,
+          "audio_total_ms": 13008,
+          "caption_words": 30,
+          "captions_after_stop": null,
+          "final_text": "The capital of Australia is Canberra, a planned city located in the Australian Capital Territory. It was selected in 1908 as a compromise between Sydney and Melbourne, the two largest cities.",
+          "log": {
+            "tts": [
+              "INFO [TTS] streamed answer: speaking clauses as they arrive",
+              "[SUB-PROC] SubCenter Knowledge streamed response (191 chars, request_id=0ec17c97abc9)",
+              "INFO [TTS] edge audio streaming: first 120ms of audio after 224ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1"
+            ],
+            "router": [
+              "INFO 9router: streamed via Groq openai/gpt-oss-120b (2 clauses, first after 493ms)",
+              "[SUB-PROC] streamed answer via Groq openai/gpt-oss-120b: 2 clauses, first after 493ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "why is the sky blue",
+          "invoke": "ok",
+          "result_ms": 649,
+          "result_stream": true,
+          "result_text": "The sky appears blue because molecules in the atmosphere scatter shorter, blue wavelengths of sunlight more effectively than longer, red wavelengths,",
+          "first_audio_ms": 675,
+          "answer_first_audio_ms": 675,
+          "pieces": [
+            {
+              "at_ms": 675,
+              "total_ms": 1872,
+              "words": "Let me check that sir"
+            },
+            {
+              "at_ms": 2063,
+              "total_ms": 120,
+              "words": "The"
+            },
+            {
+              "at_ms": 2063,
+              "total_ms": 408,
+              "words": "sky appears"
+            },
+            {
+              "at_ms": 2113,
+              "total_ms": 408,
+              "words": "blue"
+            },
+            {
+              "at_ms": 2116,
+              "total_ms": 408,
+              "words": "because"
+            },
+            {
+              "at_ms": 2116,
+              "total_ms": 408,
+              "words": "molecules"
+            },
+            {
+              "at_ms": 2153,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2155,
+              "total_ms": 408,
+              "words": "in the atmosphere"
+            },
+            {
+              "at_ms": 2155,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2156,
+              "total_ms": 408,
+              "words": "scatter"
+            },
+            {
+              "at_ms": 2260,
+              "total_ms": 408,
+              "words": "shorter"
+            },
+            {
+              "at_ms": 2260,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2261,
+              "total_ms": 408,
+              "words": "blue wavelengths"
+            },
+            {
+              "at_ms": 2263,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2264,
+              "total_ms": 408,
+              "words": "of sunlight"
+            },
+            {
+              "at_ms": 2362,
+              "total_ms": 408,
+              "words": "more"
+            },
+            {
+              "at_ms": 2366,
+              "total_ms": 408,
+              "words": "effectively"
+            },
+            {
+              "at_ms": 2370,
+              "total_ms": 408,
+              "words": "than"
+            },
+            {
+              "at_ms": 2370,
+              "total_ms": 408,
+              "words": "longer"
+            },
+            {
+              "at_ms": 2460,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2463,
+              "total_ms": 408,
+              "words": "red wavelengths"
+            },
+            {
+              "at_ms": 2464,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2465,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2564,
+              "total_ms": 288,
+              "words": ""
+            },
+            {
+              "at_ms": 3109,
+              "total_ms": 3216,
+              "words": "sending blue light in all directions toward our eyes"
+            },
+            {
+              "at_ms": 4239,
+              "total_ms": 6936,
+              "words": "This scattering known as Rayleigh scattering dominates when the sun is high making the daytime sky look blue"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 6,
+              "text": "Let me check that sir."
+            }
+          ],
+          "audio_pieces": 26,
+          "audio_total_ms": 21000,
+          "caption_words": 53,
+          "captions_after_stop": null,
+          "final_text": "The sky appears blue because molecules in the atmosphere scatter shorter, blue wavelengths of sunlight more effectively than longer, red wavelengths, sending blue light in all directions toward our eyes. This scattering, known as Rayleigh scattering, dominates when the sun is high, making the daytime sky look blue.",
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=62",
+              "[SUB-PROC] SubCenter Knowledge streamed response (316 chars, request_id=62e6fd347f4c)",
+              "INFO [TTS] streamed answer: speaking clauses as they arrive",
+              "INFO [TTS] edge audio streaming: first 120ms of audio after 303ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1"
+            ],
+            "router": [
+              "INFO 9router: streamed via Groq openai/gpt-oss-120b (3 clauses, first after 618ms)",
+              "[SUB-PROC] streamed answer via Groq openai/gpt-oss-120b: 3 clauses, first after 618ms"
+            ],
+            "errors": []
+          }
+        }
+      ]
+    },
+    "H_local_kokoro_voice": {
+      "patch": {
+        "streamAnswers": true,
+        "edgeAudioStream": true,
+        "voiceProvider": "kokoro"
+      },
+      "rows": [
+        {
+          "text": "what is the capital of australia",
+          "invoke": "ok",
+          "result_ms": 695,
+          "result_stream": true,
+          "result_text": "The capital of Australia is Canberra, located in the Australian Capital Territory.",
+          "first_audio_ms": 7037,
+          "answer_first_audio_ms": 7037,
+          "pieces": [
+            {
+              "at_ms": 7037,
+              "total_ms": 6550,
+              "words": "The capital of Australia is Canberra, located in the Australian Capital Territory."
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 263,
+              "text": "Working on it sir."
+            }
+          ],
+          "audio_pieces": 1,
+          "audio_total_ms": 6550,
+          "caption_words": 12,
+          "captions_after_stop": null,
+          "final_text": "The capital of Australia is Canberra, located in the Australian Capital Territory.",
+          "log": {
+            "tts": [
+              "INFO [TTS] streamed answer: speaking clauses as they arrive",
+              "[SUB-PROC] SubCenter Knowledge streamed response (82 chars, request_id=4fb96be7dbe0)",
+              "INFO [TTS] engine=the local Kokoro voice voice=- (6259ms)",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1"
+            ],
+            "router": [
+              "INFO 9router: streamed via Groq openai/gpt-oss-120b (1 clauses, first after 419ms)",
+              "[SUB-PROC] streamed answer via Groq openai/gpt-oss-120b: 1 clauses, first after 419ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "why is the sky blue",
+          "invoke": "ok",
+          "result_ms": 1468,
+          "result_stream": true,
+          "result_text": "The capital of Australia is Canberra.",
+          "first_audio_ms": 5963,
+          "answer_first_audio_ms": 5963,
+          "pieces": [
+            {
+              "at_ms": 5963,
+              "total_ms": 3425,
+              "words": "The capital of Australia is Canberra."
+            },
+            {
+              "at_ms": 19506,
+              "total_ms": 13950,
+              "words": "The sky appears blue because molecules in the atmosphere scatter short‑wavelength blue light more effectively than longer wavelengths, a process known as Rayleigh scattering."
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 7,
+              "text": "On it sir."
+            }
+          ],
+          "audio_pieces": 2,
+          "audio_total_ms": 17375,
+          "caption_words": 30,
+          "captions_after_stop": null,
+          "final_text": "The capital of Australia is Canberra. The sky appears blue because molecules in the atmosphere scatter short‑wavelength blue light more effectively than longer wavelengths, a process known as Rayleigh scattering.",
+          "log": {
+            "tts": [
+              "[SUB-PROC] SubCenter Knowledge streamed response (214 chars, request_id=67448ac34ac2)",
+              "INFO [TTS] streamed answer: speaking clauses as they arrive",
+              "INFO [TTS] engine=the local Kokoro voice voice=- (1751ms)",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1",
+              "INFO [TTS] engine=the local Kokoro voice voice=- (4184ms)",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1",
+              "INFO [TTS] engine=the local Kokoro voice voice=- (13599ms)"
+            ],
+            "router": [
+              "INFO 9router: streamed via Groq openai/gpt-oss-120b (2 clauses, first after 1454ms)",
+              "[SUB-PROC] streamed answer via Groq openai/gpt-oss-120b: 2 clauses, first after 1454ms"
+            ],
+            "errors": []
+          }
+        }
+      ]
+    }
+  },
+  "finished": "2026-11-26T12:51:27.032Z"
+}

@@ -19,6 +19,8 @@ export interface OrbSnapshot {
   ghostActive: boolean;
   captionActive: boolean;
   ttsActive: boolean;
+  /** A line was handed to the Rust voice and has not finished: it may still be synthesizing. */
+  speechPending: boolean;
   awaitingInput: boolean;
   pendingGithubCommand: boolean;
   loadingVisible: boolean;
@@ -45,6 +47,12 @@ export const LISTENING_STUCK_MS = 30_000;
  * nobody closed the turn, so the orb would sit in its speaking shape in silence (it used to wait for a 60 s failsafe).
  */
 export const SPEAKING_STALE_MS = 4000;
+
+/**
+ * The same silence while a line is still being synthesized. A slow voice is not a lost turn: the local voice took
+ * 8.6-13 s per sentence (live 2026-11-26) and the 4 s rule cancelled it, so NEXUS never spoke.
+ */
+export const SPEAKING_PENDING_MS = 30_000;
 
 export const INITIAL_WATCHDOG_STATE: WatchdogState = {
   idleSince: null,
@@ -125,7 +133,7 @@ export function stepWatchdog(
       busyState = "speaking";
       busySince = now;
     }
-    if (now - busySince >= SPEAKING_STALE_MS) {
+    if (now - busySince >= (snap.speechPending ? SPEAKING_PENDING_MS : SPEAKING_STALE_MS)) {
       return { next: { idleSince: null, busySince: null, busyState: null }, action: "reset_and_hide" };
     }
     return { next: { idleSince, busySince, busyState }, action: "none" };

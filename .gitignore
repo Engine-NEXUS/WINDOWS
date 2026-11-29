@@ -221,6 +221,8 @@ frontend/public/hand/
 **/.dev.vars
 .wrangler/
 eval_set/
+# own face + voice captures for the Administrator measurements (biometric: local only)
+admin_trials/
 
 # Profile-specific contributor/local-personal build output.
 src-tauri/target-contributor/

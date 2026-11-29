@@ -6,6 +6,7 @@ import {
   THINKING_STUCK_MS,
   LISTENING_STUCK_MS,
   SPEAKING_STALE_MS,
+  SPEAKING_PENDING_MS,
   type OrbSnapshot,
   type WatchdogState,
 } from "./orbIdleWatchdog";
@@ -16,6 +17,7 @@ const base: OrbSnapshot = {
   ghostActive: false,
   captionActive: false,
   ttsActive: false,
+  speechPending: false,
   awaitingInput: false,
   pendingGithubCommand: false,
   loadingVisible: false,
@@ -115,5 +117,21 @@ describe("orb idle watchdog", () => {
     // silent again: the full window must pass again from here
     expect(stepWatchdog(st, { ...base, state: "speaking" }, 4000).action).toBe("none");
     expect(stepWatchdog(st, { ...base, state: "speaking" }, 4000 + SPEAKING_STALE_MS - 500).action).toBe("none");
+  });
+});
+
+describe("a voice that is still synthesizing is not a lost turn", () => {
+  const waiting: OrbSnapshot = { ...base, state: "speaking", speechPending: true };
+
+  it("waits past the 4 s silence rule while the line is pending", () => {
+    expect(run(waiting, SPEAKING_STALE_MS + 10_000).action).toBe("none");
+  });
+
+  it("still resets a line that never produces sound", () => {
+    expect(run(waiting, SPEAKING_PENDING_MS + 500).action).toBe("reset_and_hide");
+  });
+
+  it("keeps the short rule when nothing is pending", () => {
+    expect(run({ ...waiting, speechPending: false }, SPEAKING_STALE_MS + 500).action).toBe("reset_and_hide");
   });
 });

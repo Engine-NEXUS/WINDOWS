@@ -10,6 +10,7 @@ import { SpeechPill } from "./SpeechPill";
 import { ActionReceipt } from "./ActionReceipt";
 import { TourOverlay } from "./TourOverlay";
 import { AnalyseWave } from "./AnalyseWave";
+import { AdminCeremony } from "./AdminCeremony";
 import { HandOverlay } from "./HandOverlay";
 import { NotifyExpand } from "./NotifyExpand";
 import { BackgroundTaskChip } from "./BackgroundTaskChip";
@@ -385,6 +386,7 @@ function StageApp() {
       <BackgroundTaskChip />
       <ReminderRoll />
       <ResponseCaption />
+      <AdminCeremony />
       <SpeechPill />
       <ActionReceipt />
       <CaptionLiveRegion />

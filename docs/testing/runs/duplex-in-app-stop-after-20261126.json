@@ -1,0 +1,677 @@
+{
+  "scenarios": {
+    "stop_during_answer_new": {
+      "patch": {
+        "streamAnswers": true,
+        "edgeAudioStream": true,
+        "voiceProvider": "edge"
+      },
+      "rows": [
+        {
+          "text": "explain in detail, in at least eight sentences, how the internet routes a message across the world",
+          "invoke": "ok",
+          "result_ms": 1100,
+          "result_stream": true,
+          "result_text": "When you send data, it’s split into packets that each carry the destination IP address;",
+          "first_audio_ms": 773,
+          "answer_first_audio_ms": 2845,
+          "pieces": [
+            {
+              "at_ms": 773,
+              "total_ms": 1872,
+              "words": "Right away sir"
+            },
+            {
+              "at_ms": 2845,
+              "total_ms": 120,
+              "words": "When"
+            },
+            {
+              "at_ms": 2845,
+              "total_ms": 408,
+              "words": "you send"
+            },
+            {
+              "at_ms": 2878,
+              "total_ms": 408,
+              "words": "data"
+            },
+            {
+              "at_ms": 2878,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2879,
+              "total_ms": 408,
+              "words": "it’s split"
+            },
+            {
+              "at_ms": 2879,
+              "total_ms": 408,
+              "words": "into packets"
+            },
+            {
+              "at_ms": 2885,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2885,
+              "total_ms": 408,
+              "words": "that each"
+            },
+            {
+              "at_ms": 2886,
+              "total_ms": 408,
+              "words": "carry"
+            },
+            {
+              "at_ms": 2892,
+              "total_ms": 408,
+              "words": "the destination"
+            },
+            {
+              "at_ms": 2894,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2898,
+              "total_ms": 408,
+              "words": "IP"
+            },
+            {
+              "at_ms": 2920,
+              "total_ms": 408,
+              "words": "address"
+            },
+            {
+              "at_ms": 3016,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 3019,
+              "total_ms": 144,
+              "words": ""
+            },
+            {
+              "at_ms": 3657,
+              "total_ms": 7824,
+              "words": "routers use routing tables and protocols like BGP to forward those packets hop‑by‑hop across many networks worldwide"
+            },
+            {
+              "at_ms": 4216,
+              "total_ms": 7944,
+              "words": "The packets may take different paths but once they all arrive at the destination server they’re reassembled into the original message"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 16,
+              "text": "Right away sir."
+            }
+          ],
+          "audio_pieces": 18,
+          "audio_total_ms": 23208,
+          "caption_words": 56,
+          "captions_after_stop": 0,
+          "final_text": "When you send data, it’s split into packets that each carry the destination IP address; routers use routing tables and protocols like BGP to forward those packets hop‑by‑hop across many networks worldwide. The packets may take different paths, but once they all arrive at the destination server, they’re reassembled into the original message.",
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=2",
+              "[SUB-PROC] SubCenter Knowledge streamed response (350 chars, request_id=ba1b85e732ec)",
+              "INFO [TTS] streamed answer: speaking clauses as they arrive",
+              "INFO [TTS] edge audio streaming: first 120ms of audio after 1058ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1"
+            ],
+            "router": [
+              "INFO 9router: streamed via Groq openai/gpt-oss-120b (3 clauses, first after 1015ms)",
+              "[SUB-PROC] streamed answer via Groq openai/gpt-oss-120b: 3 clauses, first after 1015ms"
+            ],
+            "errors": [
+              "ERROR wake-word engine stopped: audio device not available after 30 attempts (60s): no input devices available"
+            ]
+          }
+        },
+        {
+          "text": "explain in detail, in at least eight sentences, how the internet routes a message across the world",
+          "invoke": "ok",
+          "result_ms": 943,
+          "result_stream": true,
+          "result_text": "When you send data, it’s broken into packets that each contain the destination IP address, and routers use routing tables and protocols like BGP to forward those packets hop‑by‑hop across many networks.",
+          "first_audio_ms": 891,
+          "answer_first_audio_ms": 2396,
+          "pieces": [
+            {
+              "at_ms": 891,
+              "total_ms": 1872,
+              "words": "Right away sir"
+            },
+            {
+              "at_ms": 2396,
+              "total_ms": 120,
+              "words": "When"
+            },
+            {
+              "at_ms": 2396,
+              "total_ms": 408,
+              "words": "you send"
+            },
+            {
+              "at_ms": 2396,
+              "total_ms": 408,
+              "words": "data"
+            },
+            {
+              "at_ms": 2397,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2397,
+              "total_ms": 408,
+              "words": "it’s broken"
+            },
+            {
+              "at_ms": 2397,
+              "total_ms": 408,
+              "words": "into"
+            },
+            {
+              "at_ms": 2397,
+              "total_ms": 408,
+              "words": "packets"
+            },
+            {
+              "at_ms": 2397,
+              "total_ms": 408,
+              "words": "that"
+            },
+            {
+              "at_ms": 2397,
+              "total_ms": 408,
+              "words": "each"
+            },
+            {
+              "at_ms": 2397,
+              "total_ms": 408,
+              "words": "contain"
+            },
+            {
+              "at_ms": 2397,
+              "total_ms": 408,
+              "words": "the destination"
+            },
+            {
+              "at_ms": 2397,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2397,
+              "total_ms": 408,
+              "words": "IP address"
+            },
+            {
+              "at_ms": 2398,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2399,
+              "total_ms": 408,
+              "words": "and"
+            },
+            {
+              "at_ms": 2401,
+              "total_ms": 408,
+              "words": "routers"
+            },
+            {
+              "at_ms": 2411,
+              "total_ms": 408,
+              "words": "use"
+            },
+            {
+              "at_ms": 2411,
+              "total_ms": 408,
+              "words": "routing"
+            },
+            {
+              "at_ms": 2415,
+              "total_ms": 408,
+              "words": "tables"
+            },
+            {
+              "at_ms": 2415,
+              "total_ms": 408,
+              "words": "and protocols"
+            },
+            {
+              "at_ms": 2417,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2419,
+              "total_ms": 408,
+              "words": "like"
+            },
+            {
+              "at_ms": 2459,
+              "total_ms": 408,
+              "words": "BGP"
+            },
+            {
+              "at_ms": 2460,
+              "total_ms": 408,
+              "words": "to"
+            },
+            {
+              "at_ms": 2462,
+              "total_ms": 408,
+              "words": "forward"
+            },
+            {
+              "at_ms": 2464,
+              "total_ms": 408,
+              "words": "those packets"
+            },
+            {
+              "at_ms": 2468,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2471,
+              "total_ms": 408,
+              "words": "hop‑by‑hop"
+            },
+            {
+              "at_ms": 2476,
+              "total_ms": 408,
+              "words": "across"
+            },
+            {
+              "at_ms": 2479,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2481,
+              "total_ms": 408,
+              "words": "many networks"
+            },
+            {
+              "at_ms": 2484,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2486,
+              "total_ms": 408,
+              "words": ""
+            },
+            {
+              "at_ms": 2492,
+              "total_ms": 120,
+              "words": ""
+            },
+            {
+              "at_ms": 2982,
+              "total_ms": 11208,
+              "words": "Each router examines the packet’s address selects the best next hop based on policies and network topology and sends it onward often taking different paths for different packets"
+            },
+            {
+              "at_ms": 3570,
+              "total_ms": 7200,
+              "words": "Once all packets arrive at the destination’s router they’re reassembled into the original message for the receiving device"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 197,
+              "text": "Right away sir."
+            }
+          ],
+          "audio_pieces": 37,
+          "audio_total_ms": 33576,
+          "caption_words": 81,
+          "captions_after_stop": 0,
+          "final_text": "When you send data, it’s broken into packets that each contain the destination IP address, and routers use routing tables and protocols like BGP to forward those packets hop‑by‑hop across many networks. Each router examines the packet’s address, selects the best next hop based on policies and network topology, and sends it onward, often taking different paths for different packets. Once all packets arrive at the destination’s router, they’re reassembled into the original message for the receiving device.",
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=6",
+              "[SUB-PROC] SubCenter Knowledge streamed response (521 chars, request_id=60d6e3fefeae)",
+              "INFO [TTS] streamed answer: speaking clauses as they arrive",
+              "INFO [TTS] edge audio streaming: first 120ms of audio after 349ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1"
+            ],
+            "router": [
+              "INFO 9router: streamed via Groq openai/gpt-oss-120b (3 clauses, first after 732ms)",
+              "[SUB-PROC] streamed answer via Groq openai/gpt-oss-120b: 3 clauses, first after 732ms"
+            ],
+            "errors": []
+          }
+        }
+      ]
+    },
+    "stop_during_ack_new": {
+      "patch": {
+        "streamAnswers": true,
+        "edgeAudioStream": true,
+        "voiceProvider": "edge"
+      },
+      "rows": [
+        {
+          "text": "explain in detail, in at least eight sentences, how the internet routes a message across the world",
+          "invoke": "ok",
+          "result_ms": 530,
+          "result_stream": true,
+          "result_text": "Data is broken into packets, each carrying the destination IP;",
+          "first_audio_ms": 837,
+          "answer_first_audio_ms": 837,
+          "pieces": [
+            {
+              "at_ms": 837,
+              "total_ms": 120,
+              "words": "Data"
+            },
+            {
+              "at_ms": 837,
+              "total_ms": 408,
+              "words": "is"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 8,
+              "text": "Right away sir."
+            }
+          ],
+          "audio_pieces": 2,
+          "audio_total_ms": 528,
+          "caption_words": 2,
+          "captions_after_stop": 0,
+          "final_text": "Data is broken into packets, each carrying the destination IP; routers read that address and, using routing tables and protocols like BGP, forward the packet hop‑by‑hop across interconnected networks, often taking different paths. As packets travel, they may be rerouted around congestion or failures, but each router continually updates its view of the best route. When all packets arrive at the destination, the receiving system reassembles them into the original message.",
+          "log": {
+            "tts": [
+              "INFO [TTS] streamed answer: speaking clauses as they arrive",
+              "[SUB-PROC] SubCenter Knowledge streamed response (478 chars, request_id=a10ca7f97f35)",
+              "INFO [TTS] edge audio streaming: first 120ms of audio after 244ms",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1"
+            ],
+            "router": [
+              "INFO 9router: streamed via Groq openai/gpt-oss-120b (4 clauses, first after 511ms)",
+              "[SUB-PROC] streamed answer via Groq openai/gpt-oss-120b: 4 clauses, first after 511ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "explain in detail, in at least eight sentences, how the internet routes a message across the world",
+          "invoke": "ok",
+          "result_ms": null,
+          "result_stream": false,
+          "result_text": null,
+          "first_audio_ms": 902,
+          "answer_first_audio_ms": null,
+          "pieces": [
+            {
+              "at_ms": 902,
+              "total_ms": 1872,
+              "words": "One moment sir"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 231,
+              "text": "One moment sir."
+            }
+          ],
+          "audio_pieces": 1,
+          "audio_total_ms": 1872,
+          "caption_words": 3,
+          "captions_after_stop": 0,
+          "final_text": null,
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=12"
+            ],
+            "router": [],
+            "errors": []
+          }
+        }
+      ]
+    },
+    "stop_during_answer_old": {
+      "patch": {
+        "streamAnswers": false,
+        "edgeAudioStream": false,
+        "voiceProvider": "edge"
+      },
+      "rows": [
+        {
+          "text": "explain in detail, in at least eight sentences, how the internet routes a message across the world",
+          "invoke": "ok",
+          "result_ms": 1190,
+          "result_stream": false,
+          "result_text": "Here is the response in the sidebar, sir.",
+          "first_audio_ms": 682,
+          "answer_first_audio_ms": 1786,
+          "pieces": [
+            {
+              "at_ms": 682,
+              "total_ms": 1872,
+              "words": "On it sir"
+            },
+            {
+              "at_ms": 1786,
+              "total_ms": 2472,
+              "words": "Here is the response in the sidebar sir"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 7,
+              "text": "On it sir."
+            }
+          ],
+          "audio_pieces": 2,
+          "audio_total_ms": 4344,
+          "caption_words": 11,
+          "captions_after_stop": 0,
+          "final_text": null,
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=14",
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=16"
+            ],
+            "router": [
+              "INFO 9router: fast path succeeded via Groq in 1146ms"
+            ],
+            "errors": []
+          }
+        }
+      ]
+    },
+    "stop_during_ack_old": {
+      "patch": {
+        "streamAnswers": false,
+        "edgeAudioStream": false,
+        "voiceProvider": "edge"
+      },
+      "rows": [
+        {
+          "text": "explain in detail, in at least eight sentences, how the internet routes a message across the world",
+          "invoke": "ok",
+          "result_ms": 997,
+          "result_stream": false,
+          "result_text": "Here is the response in the sidebar, sir.",
+          "first_audio_ms": 970,
+          "answer_first_audio_ms": null,
+          "pieces": [
+            {
+              "at_ms": 970,
+              "total_ms": 1872,
+              "words": "Right away sir"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 293,
+              "text": "Right away sir."
+            }
+          ],
+          "audio_pieces": 1,
+          "audio_total_ms": 1872,
+          "caption_words": 3,
+          "captions_after_stop": 0,
+          "final_text": null,
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=18"
+            ],
+            "router": [
+              "INFO 9router: fast path succeeded via Groq in 658ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "explain in detail, in at least eight sentences, how the internet routes a message across the world",
+          "invoke": "ok",
+          "result_ms": 838,
+          "result_stream": false,
+          "result_text": "Here is the response in the sidebar, sir.",
+          "first_audio_ms": 660,
+          "answer_first_audio_ms": null,
+          "pieces": [
+            {
+              "at_ms": 660,
+              "total_ms": 1872,
+              "words": "On it sir"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 8,
+              "text": "On it sir."
+            }
+          ],
+          "audio_pieces": 1,
+          "audio_total_ms": 1872,
+          "caption_words": 3,
+          "captions_after_stop": 0,
+          "final_text": null,
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=20"
+            ],
+            "router": [
+              "INFO 9router: fast path succeeded via Groq in 796ms"
+            ],
+            "errors": []
+          }
+        }
+      ]
+    },
+    "kokoro_chosen": {
+      "patch": {
+        "streamAnswers": true,
+        "edgeAudioStream": true,
+        "voiceProvider": "kokoro"
+      },
+      "rows": [
+        {
+          "text": "what is the capital of australia",
+          "invoke": "ok",
+          "result_ms": 744,
+          "result_stream": true,
+          "result_text": "The capital of Australia is Canberra.",
+          "first_audio_ms": 5544,
+          "answer_first_audio_ms": 5544,
+          "pieces": [
+            {
+              "at_ms": 5544,
+              "total_ms": 3425,
+              "words": "The capital of Australia is Canberra."
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 197,
+              "text": "On it sir."
+            }
+          ],
+          "audio_pieces": 1,
+          "audio_total_ms": 3425,
+          "caption_words": 6,
+          "captions_after_stop": null,
+          "final_text": "The capital of Australia is Canberra.",
+          "log": {
+            "tts": [
+              "INFO [TTS] streamed answer: speaking clauses as they arrive",
+              "[SUB-PROC] SubCenter Knowledge streamed response (37 chars, request_id=2f55eb1755c6)",
+              "INFO [TTS] engine=the local Kokoro voice voice=- (4727ms)",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1"
+            ],
+            "router": [
+              "INFO 9router: streamed via Groq openai/gpt-oss-120b (1 clauses, first after 537ms)",
+              "[SUB-PROC] streamed answer via Groq openai/gpt-oss-120b: 1 clauses, first after 537ms"
+            ],
+            "errors": []
+          }
+        },
+        {
+          "text": "why is the sky blue",
+          "invoke": "ok",
+          "result_ms": 836,
+          "result_stream": true,
+          "result_text": "The sky appears blue because molecules in the atmosphere scatter short‑wavelength light (blue and violet) more efficiently than longer wavelengths;",
+          "first_audio_ms": 12573,
+          "answer_first_audio_ms": 12573,
+          "pieces": [
+            {
+              "at_ms": 12573,
+              "total_ms": 10650,
+              "words": "The sky appears blue because molecules in the atmosphere scatter short‑wavelength light (blue and violet) more efficiently than longer wavelengths;"
+            },
+            {
+              "at_ms": 19359,
+              "total_ms": 7125,
+              "words": "our eyes are more sensitive to blue and the violet is mostly absorbed, so we perceive a blue sky."
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 255,
+              "text": "One moment sir."
+            }
+          ],
+          "audio_pieces": 2,
+          "audio_total_ms": 17775,
+          "caption_words": 39,
+          "captions_after_stop": null,
+          "final_text": "The sky appears blue because molecules in the atmosphere scatter short‑wavelength light (blue and violet) more efficiently than longer wavelengths; our eyes are more sensitive to blue and the violet is mostly absorbed, so we perceive a blue sky.",
+          "log": {
+            "tts": [
+              "INFO [TTS] streamed answer: speaking clauses as they arrive",
+              "[SUB-PROC] SubCenter Knowledge streamed response (247 chars, request_id=f74e767a5352)",
+              "INFO [TTS] engine=the local Kokoro voice voice=- (11652ms)",
+              "INFO [TTS] streaming reply: engine=edge voice=en-US-AvaNeural chunks=1",
+              "INFO [TTS] engine=the local Kokoro voice voice=- (6852ms)"
+            ],
+            "router": [
+              "INFO 9router: streamed via Groq openai/gpt-oss-120b (2 clauses, first after 565ms)",
+              "[SUB-PROC] streamed answer via Groq openai/gpt-oss-120b: 2 clauses, first after 565ms"
+            ],
+            "errors": []
+          }
+        }
+      ]
+    }
+  }
+}

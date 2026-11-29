@@ -100,6 +100,7 @@ mod nlu_client;
 mod nlu_local;
 mod admin_config;
 mod admin_privilege;
+mod admin_ceremony;
 mod device_activity;
 mod activity_sites;
 #[cfg(feature = "admin-brain")]
@@ -119,6 +120,8 @@ mod tts;
 mod speech_sync;
 mod wake_cue;
 pub mod tts_edge;
+pub(crate) mod tts_edge_stream;
+pub(crate) mod tts_voice_provider;
 mod tts_network;
 mod contacts_book;
 mod tts_cache_disk;
@@ -199,6 +202,7 @@ mod power_thread;
 // Agent Island: monitor (sessions, approvals, screen hold), the hover window, and the approval reply contract
 pub(crate) mod agent_autohook;
 pub(crate) mod agent_link;
+pub(crate) mod alert_prerender;
 pub(crate) mod agent_monitor;
 pub(crate) mod agent_island;
 pub(crate) mod agent_watching;
@@ -207,6 +211,7 @@ pub(crate) mod repo_review;
 pub(crate) mod pr_screen;
 pub(crate) mod early_hello;
 pub(crate) mod locked_probe;
+pub(crate) mod speaker_embed;
 pub(crate) mod early_orb;
 pub(crate) mod howto;
 pub(crate) mod email_brief;
@@ -225,6 +230,10 @@ pub(crate) mod place_card;
 pub(crate) mod power_close;
 pub(crate) mod window_tile;
 pub(crate) mod latency;
+pub(crate) mod barge_stats;
+pub(crate) mod clause_stream;
+#[cfg(test)]
+mod stream_bench;
 #[cfg(test)]
 mod luminance_probe;
 pub(crate) mod coder;

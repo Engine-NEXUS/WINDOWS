@@ -173,6 +173,8 @@ export interface SpeechIntent {
   requestId?: string;
   sourceCenter?: string;
   kind?: "ack" | "result" | "prompt" | "alert" | "narration" | "preview";
+  /** Feature 195 C1: `text` is the first clause of an answer whose rest Rust streams by request id. */
+  stream?: boolean;
 }
 
 let activeIntent: SpeechIntent | null = null;
@@ -373,6 +375,7 @@ export async function playKokoro(
       requestId: intent?.requestId,
       sourceCenter: intent?.sourceCenter ?? "main",
       kind: intent?.kind ?? "result",
+      stream: intent?.stream === true && Boolean(intent?.requestId),
     });
   } catch (err) {
     // No browser-voice fallback: a Web Speech voice is a different speaker mid-conversation, and
@@ -566,12 +569,20 @@ export function stopTts(resetArbiter = true): Promise<void> {
   return stopped;
 }
 
+/** How many times the user told NEXUS to stop (Rust-initiated stop). A reply still waiting for its turn to
+ *  speak (behind an acknowledgement) checks this so it is not spoken after the stop. */
+let userStops = 0;
+export function userStopCount(): number {
+  return userStops;
+}
+
 // Global listener for Rust-initiated barge-in / stop requests
 if (typeof window !== "undefined") {
   void (async () => {
     try {
       const { listen } = await import("@tauri-apps/api/event");
       await listen("tts:stop", () => {
+        userStops++;
         stopTts();
       });
     } catch {

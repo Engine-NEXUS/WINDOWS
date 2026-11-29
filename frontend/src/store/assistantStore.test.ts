@@ -371,6 +371,7 @@ describe("watchdog inputs from assistant store snapshot", () => {
       ghostActive: st.ghostActive,
       captionActive: st.captionActive,
       ttsActive: st.ttsActive,
+      speechPending: false,
       awaitingInput: st.awaitingInput,
       pendingGithubCommand: !!st.pendingGithubCommand,
       loadingVisible: st.loadingVisible,
