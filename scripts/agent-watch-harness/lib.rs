@@ -13,6 +13,9 @@ pub mod agent_tracker;
 pub mod session_observer;
 pub mod watch_runner { include!(concat!(env!("OUT_DIR"),"/watch_policy.rs")); }
 pub mod hook_parser { include!(concat!(env!("OUT_DIR"),"/hook_parser.rs")); }
+pub mod agent_hooks { pub use super::hook_parser::{Agent, ALL_AGENTS}; }
+#[path = "../../src-tauri/src/agent_link.rs"]
+pub mod agent_link;
 // Boundary enums only; the actual countdown/observer/verdict/tracker policy is compiled above.
 pub mod power_cmd {
     #[derive(Debug,Clone,Copy,PartialEq,Eq)]

@@ -198,6 +198,7 @@ pub(crate) mod agent_lifecycle_runtime;
 mod power_thread;
 // Agent Island: monitor (sessions, approvals, screen hold), the hover window, and the approval reply contract
 pub(crate) mod agent_autohook;
+pub(crate) mod agent_link;
 pub(crate) mod agent_monitor;
 pub(crate) mod agent_island;
 pub(crate) mod agent_watching;
@@ -1530,6 +1531,8 @@ pub fn run() {
             agent_island::agent_island_set_obstacle,
             agent_island::agent_island_snapshot,
             agent_island::agent_island_preview,
+            agent_autohook::agent_connect_now,
+            agent_autohook::agent_connect_status,
             agent_watch::agent_watch_list_watches,
             // Live mode commands
             live::live_type_text,

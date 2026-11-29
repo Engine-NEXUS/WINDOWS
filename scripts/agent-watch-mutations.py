@@ -9,7 +9,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = ['agent_lifecycle.rs', 'power_thread.rs', 'pii_filter.rs',
            'session_verdict.rs', 'agent_tracker.rs', 'session_observer.rs',
-           'watch_runner.rs', 'agent_lifecycle_runtime.rs', 'agent_hooks.rs']
+           'watch_runner.rs', 'agent_lifecycle_runtime.rs', 'agent_hooks.rs', 'agent_link.rs']
 MUTATIONS = [
     ('busy-stop veto', 'if i.fully_idle == Some(false) {', 'if false {'),
     ('settle interval', 'pub const SETTLE_MS: u64 = 15_000;', 'pub const SETTLE_MS: u64 = 0;'),
