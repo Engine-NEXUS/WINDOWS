@@ -148,19 +148,12 @@ pub enum ParsedIntent {
     /// to the Worker, whose LLM can only guess (or refuse). Never executes.
     #[serde(rename = "need_more_info")]
     NeedMoreInfo { prompt: String },
-    /// Enter the Ghostwriter dictation room (persistent session).
-    /// "ghostwriter", "take a letter", "write this down for mom".
-    /// Contact is optional — asked inside the room if missing.
-    /// NOTE: bare "ghost mode" is NOT here — it enters cursor-control
-    /// Ghost Mode (EnterGhostControl). Dictation needs a "writer" word.
-    #[serde(rename = "enter_ghostwriter")]
-    EnterGhostwriter { contact: Option<String> },
     /// Enter cursor-control Ghost Mode (the AI drives your real cursor).
     /// "ghost mode", "take the mouse", "control my cursor".
     #[serde(rename = "enter_ghost_control")]
     EnterGhostControl,
     /// Leave cursor-control Ghost Mode ("exit/close/turn off ghost mode").
-    /// Distinct from dictation exits (those live in ghostwriter.rs).
+    /// Distinct from dictation exits (those live in typing.rs).
     #[serde(rename = "exit_ghost_control")]
     ExitGhostControl,
     /// Foreground desktop task owned by the Ghost command center.
@@ -484,7 +477,6 @@ pub fn intent_to_label(intent: &ParsedIntent) -> &'static str {
         ParsedIntent::SearchProduct { .. } => "search_product",
         ParsedIntent::SendWhatsAppMessage { .. } => "send_whatsapp_message",
         ParsedIntent::NeedMoreInfo { .. } => "need_more_info",
-        ParsedIntent::EnterGhostwriter { .. } => "enter_ghostwriter",
         ParsedIntent::EnterGhostControl => "enter_ghost_control",
         ParsedIntent::ExitGhostControl => "exit_ghost_control",
         ParsedIntent::GhostAction { .. } => "ghost_action",
@@ -946,6 +938,12 @@ fn parse_deterministic_inner(transcript: &str) -> Option<ParseResult> {
     if let Some(result) = parse_ghost_control_exit(&text) {
         return Some(result);
     }
+    // --- The writer by name: ahead of the control modes below, which read "start ghost writer" as Ghost Mode ---
+    if text.contains("ghost writer") || text.contains("ghostwriter") {
+        if let Some(result) = parse_ghostwriter_entry(&text) {
+            return Some(result);
+        }
+    }
     // --- Hand mode (camera pointer): strict exact phrases, like Ghost control ---
     if let Some(result) = parse_hand_mode(&text) {
         return Some(result);
@@ -997,7 +995,7 @@ fn parse_deterministic_inner(transcript: &str) -> Option<ParseResult> {
         return Some(result);
     }
 
-    // --- Ghostwriter room entry ---
+    // --- Ghostwriter (voice typing) ---
     // Must precede greeting/media: "write this down" is dictation, not chat.
     if let Some(result) = parse_ghostwriter_entry(&text) {
         return Some(result);
@@ -5841,19 +5839,17 @@ fn parse_search_product(text: &str) -> Option<ParseResult> {
     None
 }
 
-// ─── Ghostwriter room entry ──────────────────────────────────────────
+// ─── Ghostwriter: voice typing ───────────────────────────────────────
 
-/// Enter the persistent dictation room.
+/// "Ghostwriter" and its other names start hands-free typing into the app in front.
 ///
-/// Triggers: "ghostwriter", "ghost writer", "take a letter",
-/// "take dictation", "write this down", "start writing", "note this down",
-/// "scribe" and the other writer words — optionally "for <contact> [on whatsapp]".
-/// Contact is optional; the room asks when missing.
+/// Triggers: "ghostwriter", "ghost writer", "take a letter", "take dictation", "write this down", "start writing",
+/// "note this down", "scribe", optionally followed by "for <someone>" (the words go wherever the cursor is).
 fn parse_ghostwriter_entry(text: &str) -> Option<ParseResult> {
     // Ordered longest-first: "ghostwriter mode" must match before the
     // "ghostwriter" prefix leaves a stray " mode" tail (which rejects).
     // NOTE: bare-"ghost mode" family lives in parse_ghost_control_entry
-    // (cursor control), NOT here. Dictation requires a writer word.
+    // (cursor control), NOT here. Typing requires a writer word.
     const TRIGGERS: &[&str] = &[
         "open the ghostwriter mode",
         "open ghostwriter mode",
@@ -5871,32 +5867,23 @@ fn parse_ghostwriter_entry(text: &str) -> Option<ParseResult> {
         "start writing",
         "ghostwriter on",
         "ghostwriter",
-        "ghost writer",
         "scribe mode",
         "scribe",
     ];
+    // Speech-to-text often writes the name as two words ("open ghost writer").
+    let joined = text.replacen("ghost writer", "ghostwriter", 1);
+    let text = joined.as_str();
     for trigger in TRIGGERS {
         if let Some(rest) = text.strip_prefix(trigger) {
             let rest = rest.trim();
-            // Optional "for <contact> [on whatsapp]" tail.
-            let mut contact: Option<String> = None;
-            if let Some(after_for) = rest.strip_prefix("for ") {
-                let c = after_for
-                    .strip_suffix(" on whatsapp")
-                    .or_else(|| after_for.strip_suffix(" whatsapp"))
-                    .unwrap_or(after_for)
-                    .trim();
-                if !c.is_empty() {
-                    contact = Some(c.to_string());
-                }
-            } else if !rest.is_empty() {
-                // Trailing words that aren't a contact tail → not an entry.
+            // Trailing words other than "for <someone>" mean it was a sentence, not an order.
+            if !rest.is_empty() && !rest.starts_with("for ") {
                 return None;
             }
             return Some(ParseResult {
-                intent: ParsedIntent::EnterGhostwriter { contact },
+                intent: ParsedIntent::StartDictation,
                 confidence: 0.95,
-                source: "deterministic".to_string(),
+                source: "deterministic-dictation".to_string(),
             });
         }
     }
@@ -10956,6 +10943,13 @@ mod tests {
         for phrase in [
             "ghostwriter",
             "ghost writer",
+            "open ghost writer",
+            "Open ghost writer.",
+            "ghost writer mode",
+            "start ghost writer",
+            "start ghostwriter",
+            "enable ghost writer",
+            "go ghost writer",
             "ghostwriter mode",
             "open ghostwriter",
             "open ghostwriter mode",
@@ -10967,10 +10961,8 @@ mod tests {
         ] {
             let result = parse_deterministic(phrase);
             assert!(result.is_some(), "{phrase} should enter Ghostwriter");
-            assert!(matches!(
-                result.unwrap().intent,
-                ParsedIntent::EnterGhostwriter { .. }
-            ));
+            let intent = result.unwrap().intent;
+            assert!(matches!(intent, ParsedIntent::StartDictation), "{phrase} parsed as {intent:?}");
         }
     }
 
@@ -11005,19 +10997,16 @@ mod tests {
         assert!(parse_deterministic("ghost mode is confusing").is_none()
             || !matches!(
                 parse_deterministic("ghost mode is confusing").unwrap().intent,
-                ParsedIntent::EnterGhostControl | ParsedIntent::EnterGhostwriter { .. }
+                ParsedIntent::EnterGhostControl | ParsedIntent::StartDictation
             ));
     }
 
     #[test]
-    fn test_ghostwriter_entry_with_contact() {
+    fn test_ghostwriter_naming_someone_still_starts_typing() {
         let result = parse_deterministic("ghostwriter for mom on whatsapp");
-        assert!(result.is_some());
-        if let ParsedIntent::EnterGhostwriter { contact } = result.unwrap().intent {
-            assert_eq!(contact.as_deref(), Some("mom"));
-        } else {
-            panic!("expected EnterGhostwriter");
-        }
+        assert!(matches!(result.expect("parsed").intent, ParsedIntent::StartDictation));
+        let chatter = parse_deterministic("ghostwriter is a strange word");
+        assert!(!matches!(chatter.map(|r| r.intent), Some(ParsedIntent::StartDictation)));
     }
 
     // ─── Screen control ──────────────────────────────────────────
@@ -13334,14 +13323,14 @@ mod power_and_session_tests {
     }
 
     #[test]
-    fn type_for_me_types_what_you_say_and_ghostwriter_keeps_its_own_words() {
+    fn type_for_me_and_ghostwriter_both_start_typing() {
         for said in ["Type for me.", "type for me", "Nexus, type for me please.", "start typing for me", "type whatever I speak"] {
             let r = parse_deterministic(said).unwrap_or_else(|| panic!("not claimed: {said}"));
             assert!(matches!(r.intent, ParsedIntent::StartDictation), "{said} -> {:?}", r.intent);
         }
         for said in ["ghostwriter", "open ghostwriter", "take a letter", "ghostwriter for mom"] {
             let r = parse_deterministic(said).unwrap_or_else(|| panic!("not claimed: {said}"));
-            assert!(matches!(r.intent, ParsedIntent::EnterGhostwriter { .. }), "{said} -> {:?}", r.intent);
+            assert!(matches!(r.intent, ParsedIntent::StartDictation), "{said} -> {:?}", r.intent);
         }
         // a sentence that merely mentions it is not a command
         assert!(!matches!(parse_deterministic("can you type for me later today")
@@ -13374,9 +13363,9 @@ mod type_for_me_tests {
     }
 
     #[test]
-    fn typing_words_and_the_writer_page_keep_working() {
+    fn typing_words_and_the_writer_names_start_typing() {
         assert!(matches!(intent("type hello there"), Some(ParsedIntent::NluResult { ref intent, .. }) if intent == "type_text"));
-        assert!(matches!(intent("ghostwriter"), Some(ParsedIntent::EnterGhostwriter { .. })));
-        assert!(matches!(intent("take a letter"), Some(ParsedIntent::EnterGhostwriter { .. })));
+        assert!(matches!(intent("ghostwriter"), Some(ParsedIntent::StartDictation)));
+        assert!(matches!(intent("take a letter"), Some(ParsedIntent::StartDictation)));
     }
 }

@@ -479,6 +479,8 @@ const CACHED_PHRASES: &[&str] = &[
     "Welcome back, sir",
     "Good to have you back, sir",
     "Shutting down, sir. See you soon",
+    "Ghostwriter on, sir",
+    "Ghostwriter initialized, sir",
 ];
 
 fn insert_cached(map: &mut HashMap<String, CachedAudio>, phrase: &str, audio: CachedAudio) {
@@ -831,8 +833,9 @@ pub async fn speak_text(
     // Release lease
     drop(volume_lease);
 
-    // Grace period
-    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    // Grace period (short for the typing start line: the user speaks as soon as it ends)
+    let tail = crate::typing::speech_tail(request_id.as_deref()).unwrap_or(std::time::Duration::from_millis(500));
+    tokio::time::sleep(tail).await;
     meeting.set_tts_playing(false);
 
     play_result
@@ -1243,6 +1246,7 @@ async fn play_audio(
                         if TTS_GENERATION.load(Ordering::SeqCst) > my_generation { return Ok(()); }
                         crate::latency::first_audio();
                         let _ = app.emit("tts:caption", &caption);
+                        crate::barge_gate::push_render_audio(sample_rate, &audio);
                         let source = SamplesBuffer::new(1, sample_rate, audio);
                         sink.append(source);
 
@@ -1646,6 +1650,7 @@ async fn play_audio_streamed(
                         let _ = app.emit("tts:caption", &caption);
                         cumulative_ms += caption.total_ms;
                         queued_ms.push_back(caption.total_ms);
+                        crate::barge_gate::push_render_audio(sr, &audio);
                         sink.append(SamplesBuffer::new(1, sr, audio));
                     }
                     // Drain the producer channel (blocking recv is fine here —
@@ -1694,6 +1699,7 @@ async fn play_audio_streamed(
                                 crate::speech_sync::chunk(my_generation as u64, caption.clone());
                                 cumulative_ms += caption.total_ms;
                                 queued_ms.push_back(caption.total_ms);
+                                crate::barge_gate::push_render_audio(sr, &audio);
                                 sink.append(SamplesBuffer::new(1, sr, audio));
                             }
                             None => break,
@@ -1944,6 +1950,7 @@ where
             }
             *cumulative += own_ms + NARRATION_GAP_MS;
             durations.push(own_ms + NARRATION_GAP_MS);
+            crate::barge_gate::push_render_audio(sr, &audio);
             sink.append(SamplesBuffer::new(1, sr, audio));
             *appended += 1;
         };

@@ -51,6 +51,11 @@ path = "dev_tools/loopback_probe.rs"
 name = "ocr_probe"
 path = "dev_tools/ocr_probe.rs"
 
+# Read-only AEC3 echo-cancellation probe (Phase V4): measures ERLE on Windows mic + loopback.
+[[example]]
+name = "aec_probe"
+path = "dev_tools/aec_probe.rs"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 serde_json = "1"
@@ -184,6 +189,10 @@ webrtc-vad = "0.4.0"
 rusqlite = { version = "0.40.2", features = ["bundled", "serialize"] }
 # AES-256-GCM + CSPRNG for the Memory Core encrypted snapshot (already in the tree via rustls).
 ring = "0.17"
+# Fast FFT for Smart Turn log-mel feature extraction (replaces naive O(N^2) DFT).
+rustfft = "6"
+# Pure-Rust WebRTC Audio Processing (AEC3 + Noise Suppression) for barge-in.
+sonora = "0.3.0"
 
 
 # Windows-specific: EnumWindows + SetForegroundWindow + ShellExecuteW
@@ -272,6 +281,9 @@ mock-wake = []                   # CI: skip native lib, emit fake wake on hotkey
 # can never run the brain even if they find the files.
 # Build with: cargo build --features admin-brain
 admin-brain = []
+# Owner-laptop-only features (e.g. Windows Copilot button wake hook, hardware-locked to owner laptop).
+# Disabled in default family and contributor builds.
+owner-laptop = []
 
 [profile.dev]
 opt-level = 0

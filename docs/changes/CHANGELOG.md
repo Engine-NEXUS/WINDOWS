@@ -1,5 +1,25 @@
 # NEXUS — Changelog
 
+## 2026-11-30 — Copilot key (owner laptop): release fix, test build option
+
+A Copilot-key release with Ctrl or Alt held no longer leaves the key stuck, the unused-code check passes again, and the contributor test build accepts `--owner-laptop` (off by default; other laptops use Ctrl+Space only). Offline tests only; the key has not been tried live. [Record](218-copilot-key-release-and-test-build.md).
+
+## 2026-11-29 — Hands-free typing says it is on
+
+Hands-free typing now says "Ghostwriter on, sir." or "Ghostwriter initialized, sir." in turn and opens the microphone as soon as the line ends, instead of replaying the wake sound. Offline tests only; not run live. [Record](217-ghostwriter-says-it-is-on.md).
+
+## 2026-11-29 — Hands-free typing: finding the box, keeping every sentence
+
+Hands-free looks for the text box when it starts and twice before giving up, logs which app and field failed, keeps every untyped sentence, lets "Type again" paste where you clicked, and starts with a sound instead of a spoken line. Offline tests only. [Record](216-hands-free-finds-the-box.md).
+
+## 2026-11-29 — Ghostwriter is voice typing; dictated words no longer vanish
+
+"Ghostwriter", "take dictation" and "take a letter" now type into the app in front, and the draft room is removed. Dictation has its own speech filter, keeps capitals, says why when something is not typed, keeps those words on a card to copy or type again, and keeps dictated words out of the logs. Offline tests only; not run live. [Record](215-ghostwriter-is-voice-typing.md).
+
+## 2026-11-29 — Ghostwriter keeps your words (replaced the same day by the entry above)
+
+A quit word inside a sentence no longer deletes the draft, dictated sentences are written instead of run as commands, the mic reopens with the sidebar open, the draft leaves the page only after it was really sent, "change X to Y" ignores letter case, and "open ghost writer" works. Offline tests only; not run live. [Record](214-ghostwriter-keeps-your-words.md).
+
 ## 2026-11-28 — Hand Mode: offline replay and metrics, and safety fixes
 
 New `hand_replay` tool replays a recorded landmark trace through the real pointer engine (clicks, jitter, false-click rate with an upper bound). The camera dying, quitting during a drag, sleep, a click into a password field and a crashed drag are now handled; camera errors say what is wrong. Plan `docs/features/204-hand-mode-production-plan.md`, record `docs/changes/206-hand-mode-h0-replay-and-h1-safety.md`. Not run live; scorecard unchanged.

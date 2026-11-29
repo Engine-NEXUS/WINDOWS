@@ -38,8 +38,15 @@ const HELD_AFTER_MS: u128 = 400;
 /// A released capture that is still open this much later has no microphone audio arriving.
 const STUCK_AFTER: std::time::Duration = std::time::Duration::from_millis(1500);
 
-/// When the Ctrl+Space press that called NEXUS went down.
+/// When the Ctrl+Space or Copilot press that called NEXUS went down.
 static CALL_DOWN: parking_lot::Mutex<Option<std::time::Instant>> = parking_lot::Mutex::new(None);
+/// Live runtime toggle for the owner-laptop Copilot button wake hook.
+static COPILOT_WAKE_ENABLED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(true);
+
+pub(crate) fn set_copilot_wake_enabled(enabled: bool) {
+    COPILOT_WAKE_ENABLED.store(enabled, std::sync::atomic::Ordering::Relaxed);
+}
 
 /// Was this a hold (end the turn now) rather than a tap (let silence end it)? Pure.
 pub(crate) fn was_held(held_ms: u128) -> bool {
@@ -58,7 +65,7 @@ fn call_key_released<R: Runtime>(app: &AppHandle<R>) {
     // off the shortcut thread: looking for the text box may take a moment
     std::thread::spawn(move || {
         let types = crate::typing::box_at_press();
-        tracing::info!("hotkey: Ctrl+Space released after {held} ms, {}", if types { "typing" } else { "command" });
+        tracing::info!("hotkey: call key released after {held} ms, {}", if types { "typing" } else { "command" });
         if let Some(session) = crate::wakeword_oww::release_hold_capture(types) {
             std::thread::sleep(STUCK_AFTER);
             if crate::wakeword_oww::drop_stuck_hold(session) {
@@ -106,7 +113,317 @@ pub(crate) fn decide(hotkey: &str, state: AgentState) -> Press {
     }
 }
 
+fn dispatch_pressed<R: Runtime>(handle: AppHandle<R>, hk: &str, wake_source: &str) {
+    let state = AgentState {
+        capturing: crate::wakeword_oww::stt_capturing(),
+        speaking: handle
+            .try_state::<std::sync::Arc<crate::meeting_detect::MeetingState>>()
+            .map(|ms| ms.tts_playing.load(std::sync::atomic::Ordering::Relaxed))
+            .unwrap_or(false),
+        // A heard turn still being transcribed counts as "thinking": no request exists yet.
+        has_request: crate::orchestrator::has_active_request() || crate::turn_pending::is_pending(),
+        ghost: crate::ghost::session_active(),
+    };
+    let is_call_key = matches!(hk, "CommandOrControl+Space" | "CopilotButton");
+    // between two sentences hands-free typing looks idle: call key must end it, not call NEXUS
+    if is_call_key && crate::typing::active() {
+        crate::typing::end(&handle, hk);
+        if !(state.speaking || state.has_request) {
+            return;
+        }
+    }
+
+    match decide(hk, state) {
+        Press::OpenSettings => {
+            // Ctrl+Shift+S → open settings sidebar directly
+            tracing::info!("hotkey ({}) → opening settings sidebar", hk);
+            let app_clone = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = crate::commands::show_settings_sidebar(app_clone).await;
+            });
+        }
+        Press::SidebarDepth { back } => {
+            tracing::info!("hotkey ({}) → sidebar {}", hk, if back { "behind every window" } else { "to the front" });
+            crate::commands::apply_sidebar_depth(&handle, back);
+        }
+        Press::KillStage => {
+            // Ctrl+Alt+X → stage kill-switch: destroy + disable the
+            // fullscreen overlay for the session (blackout escape hatch
+            // even if the renderer is wedged and can't hear IPC).
+            tracing::warn!("hotkey ({}) → stage kill-switch", hk);
+            let app_clone = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                crate::orchestrator::request_barge_in("hotkey-stage-kill");
+                let _ = crate::stage::stage_hide_kill(app_clone).await;
+            });
+        }
+        Press::Cancel { abort_ghost } => {
+            // Call key → agent is active: cancel calling agent.
+            tracing::info!(
+                "hotkey ({}) → agent is active (capturing={}, speaking={}, thinking={}, ghost={}), CANCELING calling agent",
+                hk, state.capturing, state.speaking, state.has_request, state.ghost
+            );
+
+            // 1. Stop TTS audio immediately
+            let _ = crate::tts::stop_tts();
+            let _ = tauri::Emitter::emit(&handle, "tts:stop", ());
+            if let Some(ms) = handle.try_state::<std::sync::Arc<crate::meeting_detect::MeetingState>>() {
+                ms.set_tts_playing(false);
+            }
+
+            // 2. Cancel in-flight orchestrator requests
+            crate::orchestrator::cancel_active();
+            // ... and the turn that is still on its way from speech-to-text, if any
+            crate::turn_pending::cancel();
+
+            // ... and hands-free typing, which would otherwise re-open the microphone
+            crate::typing::end(&handle, hk);
+
+            // 3. Abort STT capture
+            crate::wakeword_oww::abort_stt_capture();
+
+            // 4. If ghost session was active, abort it
+            if abort_ghost {
+                let app_clone = handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = crate::ghost::ghost_abort(app_clone).await;
+                });
+            }
+
+            // 5. Emit cancellation event to stage overlay to immediately hide orb & reset to idle
+            let _ = tauri::Emitter::emit(&handle, "orb:cancel", ());
+        }
+        Press::Call => {
+            // Agent is idle → CALL the agent
+            tracing::info!("hotkey ({}) → agent is idle, CALLING agent", hk);
+            println!("[ORB-HOTKEY] Hotkey ({hk}) → agent idle, calling agent & waking orb to listening");
+
+            // Cancel any stale request slot just in case
+            crate::orchestrator::request_barge_in(if wake_source == "copilot-key" { "copilot-wake" } else { "hotkey-wake" });
+            let _ = tauri::Emitter::emit(&handle, "tts:stop", ());
+            let _ = crate::tts::stop_tts();
+
+            // Only pre-start local STT sidecar if cloud STT won't be used
+            // (saves ~340 MB RAM when Groq cloud STT is active).
+            let groq_key = crate::commands::read_groq_api_key(&handle);
+            let local_only = crate::commands::read_local_stt_only(&handle);
+            if groq_key.is_empty() || local_only {
+                std::thread::spawn(|| {
+                    crate::lazy_stt::ensure_stt_running();
+                });
+            } else {
+                tracing::info!("hotkey: Groq cloud STT configured, skipping local sidecar pre-start (saves RAM)");
+            }
+
+            // "I heard you" sound (skipped in meetings / when switched off), then capture.
+            crate::wake_cue::play_for_wake(&handle);
+
+            // Start Rust-side STT capture. While the key stays down silence does not end it; a tap
+            // turns it back into an ordinary capture on release.
+            *CALL_DOWN.lock() = Some(std::time::Instant::now());
+            crate::typing::note_key_down();
+            crate::wakeword_oww::start_hold_capture();
+            let _ = tauri::Emitter::emit(&handle, "orb:key_held", true);
+            crate::window_manager::wake_orb_src(&handle, wake_source);
+        }
+    }
+}
+
+/// Pure decision for the Windows Copilot key (`VK_F23` = `0x86`) inside the low-level hook.
+/// Compiled only where the hook exists (and for tests).
+#[cfg(any(test, all(target_os = "windows", feature = "owner-laptop")))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CopilotHookDecision {
+    PassThrough,
+    SwallowIgnore,
+    SwallowPress,
+    SwallowRelease,
+}
+
+#[cfg(any(test, all(target_os = "windows", feature = "owner-laptop")))]
+const VK_F23_CODE: u32 = 0x86;
+
+/// Ctrl or Alt only stop a new press from being taken. Once a press was taken, its repeats and its release are
+/// taken too, whatever else is held by then: a release that slipped through would leave the key stuck.
+#[cfg(any(test, all(target_os = "windows", feature = "owner-laptop")))]
+pub(crate) fn copilot_key_action(
+    enabled: bool,
+    is_key_down: bool,
+    vk: u32,
+    ctrl_or_alt: bool,
+    already_held: bool,
+) -> CopilotHookDecision {
+    if vk != VK_F23_CODE {
+        return CopilotHookDecision::PassThrough;
+    }
+    match (already_held, is_key_down) {
+        (true, true) => CopilotHookDecision::SwallowIgnore,
+        (true, false) => CopilotHookDecision::SwallowRelease,
+        (false, true) if enabled && !ctrl_or_alt => CopilotHookDecision::SwallowPress,
+        (false, _) => CopilotHookDecision::PassThrough,
+    }
+}
+
+#[cfg(all(target_os = "windows", feature = "owner-laptop"))]
+mod copilot_hook {
+    use super::{
+        call_key_released, copilot_key_action, dispatch_pressed, CopilotHookDecision,
+        COPILOT_WAKE_ENABLED,
+    };
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{mpsc, OnceLock};
+    use tauri::{AppHandle, Runtime};
+    use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS,
+        KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CallNextHookEx, DispatchMessageW, GetMessageW, SetWindowsHookExW, TranslateMessage,
+        UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP,
+        WM_SYSKEYDOWN, WM_SYSKEYUP,
+    };
+
+    enum CopilotEvent {
+        Pressed,
+        Released,
+    }
+
+    static COPILOT_HELD: AtomicBool = AtomicBool::new(false);
+    static EVENT_TX: OnceLock<mpsc::Sender<CopilotEvent>> = OnceLock::new();
+    const NEXUS_MASK_EXTRA: usize = 0x4E58_4350; // "NXCP"
+    const VK_MASK_DUMMY: u16 = 0xFC; // VK_NONAME — suppresses Start Menu when LWin releases
+
+    fn suppress_start_menu_if_lwin_down() {
+        let lwin_down = (unsafe { GetAsyncKeyState(VK_LWIN.0 as i32) } as u16 & 0x8000) != 0;
+        if !lwin_down {
+            return;
+        }
+        let inputs = [
+            INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: VIRTUAL_KEY(VK_MASK_DUMMY),
+                        wScan: 0,
+                        dwFlags: KEYBD_EVENT_FLAGS(0),
+                        time: 0,
+                        dwExtraInfo: NEXUS_MASK_EXTRA,
+                    },
+                },
+            },
+            INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: VIRTUAL_KEY(VK_MASK_DUMMY),
+                        wScan: 0,
+                        dwFlags: KEYEVENTF_KEYUP,
+                        time: 0,
+                        dwExtraInfo: NEXUS_MASK_EXTRA,
+                    },
+                },
+            },
+        ];
+        unsafe {
+            let _ = SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
+        }
+    }
+
+    unsafe extern "system" fn ll_keyboard_proc(
+        code: i32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        if code >= 0 && lparam.0 != 0 {
+            let kb = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
+            if kb.dwExtraInfo == NEXUS_MASK_EXTRA {
+                return CallNextHookEx(None, code, wparam, lparam);
+            }
+            let msg = wparam.0 as u32;
+            let is_down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
+            let is_up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
+            if is_down || is_up {
+                let ctrl_down = (GetAsyncKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0;
+                let alt_down = (GetAsyncKeyState(VK_MENU.0 as i32) as u16 & 0x8000) != 0;
+                let enabled = COPILOT_WAKE_ENABLED.load(Ordering::Relaxed);
+                let held = COPILOT_HELD.load(Ordering::SeqCst);
+
+                match copilot_key_action(enabled, is_down, kb.vkCode, ctrl_down || alt_down, held) {
+                    CopilotHookDecision::PassThrough => {}
+                    CopilotHookDecision::SwallowIgnore => return LRESULT(1),
+                    CopilotHookDecision::SwallowPress => {
+                        COPILOT_HELD.store(true, Ordering::SeqCst);
+                        suppress_start_menu_if_lwin_down();
+                        if let Some(tx) = EVENT_TX.get() {
+                            let _ = tx.send(CopilotEvent::Pressed);
+                        }
+                        return LRESULT(1);
+                    }
+                    CopilotHookDecision::SwallowRelease => {
+                        COPILOT_HELD.store(false, Ordering::SeqCst);
+                        if let Some(tx) = EVENT_TX.get() {
+                            let _ = tx.send(CopilotEvent::Released);
+                        }
+                        return LRESULT(1);
+                    }
+                }
+            }
+        }
+        CallNextHookEx(None, code, wparam, lparam)
+    }
+
+    pub fn init<R: Runtime>(app: &AppHandle<R>) {
+        if !crate::laptop_gate::is_owner_laptop() {
+            return;
+        }
+        let (tx, rx) = mpsc::channel::<CopilotEvent>();
+        if EVENT_TX.set(tx).is_err() {
+            return;
+        }
+        let dispatch_handle = app.clone();
+        let _ = std::thread::Builder::new()
+            .name("copilot-key-dispatch".into())
+            .spawn(move || {
+                while let Ok(ev) = rx.recv() {
+                    match ev {
+                        CopilotEvent::Pressed => {
+                            dispatch_pressed(dispatch_handle.clone(), "CopilotButton", "copilot-key");
+                        }
+                        CopilotEvent::Released => {
+                            call_key_released(&dispatch_handle);
+                        }
+                    }
+                }
+            });
+
+        let _ = std::thread::Builder::new()
+            .name("copilot-key-hook".into())
+            .spawn(move || unsafe {
+                let Ok(hook) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(ll_keyboard_proc), None, 0)
+                else {
+                    tracing::warn!("[copilot-hook] SetWindowsHookExW(WH_KEYBOARD_LL) failed");
+                    return;
+                };
+                tracing::info!("[copilot-hook] Windows Copilot button wake hook active (owner laptop)");
+                let mut msg = MSG::default();
+                while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+                let _ = UnhookWindowsHookEx(hook);
+            });
+    }
+}
+
 pub fn init<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    if let Ok(dir) = app.path().app_data_dir() {
+        set_copilot_wake_enabled(crate::memcore::flag(&dir, "copilotWakeEnabled", true));
+    }
+
+    #[cfg(all(target_os = "windows", feature = "owner-laptop"))]
+    copilot_hook::init(app);
+
     for &hk in HOTKEYS {
         let sc: Shortcut = match hk.parse() {
             Ok(s) => s,
@@ -122,118 +439,7 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
                 call_key_released(&handle);
             }
             if event.state() == ShortcutState::Pressed {
-                let state = AgentState {
-                    capturing: crate::wakeword_oww::stt_capturing(),
-                    speaking: handle
-                        .try_state::<std::sync::Arc<crate::meeting_detect::MeetingState>>()
-                        .map(|ms| ms.tts_playing.load(std::sync::atomic::Ordering::Relaxed))
-                        .unwrap_or(false),
-                    // A heard turn still being transcribed counts as "thinking": no request exists yet.
-                    has_request: crate::orchestrator::has_active_request() || crate::turn_pending::is_pending(),
-                    ghost: crate::ghost::session_active(),
-                };
-                // between two sentences hands-free typing looks idle: Ctrl+Space must end it, not call NEXUS
-                if hk == "CommandOrControl+Space" && crate::typing::active() {
-                    crate::typing::end(&handle, "Ctrl+Space");
-                    if !(state.speaking || state.has_request) {
-                        return;
-                    }
-                }
-
-                match decide(hk, state) {
-                    Press::OpenSettings => {
-                        // Ctrl+Shift+S → open settings sidebar directly
-                        tracing::info!("hotkey ({}) → opening settings sidebar", hk);
-                        let app_clone = handle.clone();
-                        tauri::async_runtime::spawn(async move {
-                            let _ = crate::commands::show_settings_sidebar(app_clone).await;
-                        });
-                    }
-                    Press::SidebarDepth { back } => {
-                        tracing::info!("hotkey ({}) → sidebar {}", hk, if back { "behind every window" } else { "to the front" });
-                        crate::commands::apply_sidebar_depth(&handle, back);
-                    }
-                    Press::KillStage => {
-                        // Ctrl+Alt+X → stage kill-switch: destroy + disable the
-                        // fullscreen overlay for the session (blackout escape hatch
-                        // even if the renderer is wedged and can't hear IPC).
-                        tracing::warn!("hotkey ({}) → stage kill-switch", hk);
-                        let app_clone = handle.clone();
-                        tauri::async_runtime::spawn(async move {
-                            crate::orchestrator::request_barge_in("hotkey-stage-kill");
-                            let _ = crate::stage::stage_hide_kill(app_clone).await;
-                        });
-                    }
-                    Press::Cancel { abort_ghost } => {
-                        // Ctrl+Space → agent is active: cancel calling agent.
-                        tracing::info!(
-                            "hotkey ({}) → agent is active (capturing={}, speaking={}, thinking={}, ghost={}), CANCELING calling agent",
-                            hk, state.capturing, state.speaking, state.has_request, state.ghost
-                        );
-
-                        // 1. Stop TTS audio immediately
-                        let _ = crate::tts::stop_tts();
-                        let _ = tauri::Emitter::emit(&handle, "tts:stop", ());
-                        if let Some(ms) = handle.try_state::<std::sync::Arc<crate::meeting_detect::MeetingState>>() {
-                            ms.set_tts_playing(false);
-                        }
-
-                        // 2. Cancel in-flight orchestrator requests
-                        crate::orchestrator::cancel_active();
-                        // ... and the turn that is still on its way from speech-to-text, if any
-                        crate::turn_pending::cancel();
-
-                        // ... and hands-free typing, which would otherwise re-open the microphone
-                        crate::typing::end(&handle, "Ctrl+Space");
-
-                        // 3. Abort STT capture
-                        crate::wakeword_oww::abort_stt_capture();
-
-                        // 4. If ghost session was active, abort it
-                        if abort_ghost {
-                            let app_clone = handle.clone();
-                            tauri::async_runtime::spawn(async move {
-                                let _ = crate::ghost::ghost_abort(app_clone).await;
-                            });
-                        }
-
-                        // 5. Emit cancellation event to stage overlay to immediately hide orb & reset to idle
-                        let _ = tauri::Emitter::emit(&handle, "orb:cancel", ());
-                    }
-                    Press::Call => {
-                        // Agent is idle → CALL the agent
-                        tracing::info!("hotkey ({}) → agent is idle, CALLING agent", hk);
-                        println!("[ORB-HOTKEY] Hotkey ({hk}) → agent idle, calling agent & waking orb to listening");
-
-                        // Cancel any stale request slot just in case
-                        crate::orchestrator::request_barge_in("hotkey-wake");
-                        let _ = tauri::Emitter::emit(&handle, "tts:stop", ());
-                        let _ = crate::tts::stop_tts();
-
-                        // Only pre-start local STT sidecar if cloud STT won't be used
-                        // (saves ~340 MB RAM when Groq cloud STT is active).
-                        let groq_key = crate::commands::read_groq_api_key(&handle);
-                        let local_only = crate::commands::read_local_stt_only(&handle);
-                        if groq_key.is_empty() || local_only {
-                            std::thread::spawn(|| {
-                                crate::lazy_stt::ensure_stt_running();
-                            });
-                        } else {
-                            tracing::info!("hotkey: Groq cloud STT configured, skipping local sidecar pre-start (saves RAM)");
-                        }
-
-                        // "I heard you" sound (skipped in meetings / when switched off), then capture.
-                        crate::wake_cue::play_for_wake(&handle);
-
-                        // Start Rust-side STT capture. While the key stays down silence does not end it; a tap
-                        // turns it back into an ordinary capture on release.
-                        *CALL_DOWN.lock() = Some(std::time::Instant::now());
-                        crate::typing::note_key_down();
-                        crate::wakeword_oww::start_hold_capture();
-                        let _ = tauri::Emitter::emit(&handle, "orb:key_held", true);
-                        crate::window_manager::wake_orb_src(&handle, "hotkey");
-                    }
-                }
+                dispatch_pressed(handle.clone(), hk, "hotkey");
             }
         }) {
             tracing::warn!("Failed to register handler for hotkey '{hk}': {e}");
@@ -368,5 +574,33 @@ mod tests {
             assert_eq!(decide("CommandOrControl+Alt+Down", st), Press::SidebarDepth { back: true });
             assert_eq!(decide("CommandOrControl+Alt+Up", st), Press::SidebarDepth { back: false });
         }
+    }
+
+    #[test]
+    fn copilot_key_action_handles_tap_hold_repeat_and_disable() {
+        // Non-F23 keys and Ctrl/Alt combos always pass through.
+        assert_eq!(copilot_key_action(true, true, 0x20, false, false), CopilotHookDecision::PassThrough);
+        assert_eq!(copilot_key_action(true, true, VK_F23_CODE, true, false), CopilotHookDecision::PassThrough);
+        // Disabled passes through on press; active hold still releases cleanly.
+        assert_eq!(copilot_key_action(false, true, VK_F23_CODE, false, false), CopilotHookDecision::PassThrough);
+        assert_eq!(copilot_key_action(false, false, VK_F23_CODE, false, true), CopilotHookDecision::SwallowRelease);
+        // Enabled: press -> SwallowPress, repeat -> SwallowIgnore, release -> SwallowRelease.
+        assert_eq!(copilot_key_action(true, true, VK_F23_CODE, false, false), CopilotHookDecision::SwallowPress);
+        assert_eq!(copilot_key_action(true, true, VK_F23_CODE, false, true), CopilotHookDecision::SwallowIgnore);
+        assert_eq!(copilot_key_action(true, false, VK_F23_CODE, false, true), CopilotHookDecision::SwallowRelease);
+        assert_eq!(copilot_key_action(true, false, VK_F23_CODE, false, false), CopilotHookDecision::PassThrough);
+    }
+
+    #[test]
+    fn a_taken_copilot_press_is_always_released() {
+        // Ctrl or Alt pressed during the hold must not swallow the end of it, or the key sticks.
+        assert_eq!(copilot_key_action(true, false, VK_F23_CODE, true, true), CopilotHookDecision::SwallowRelease);
+        assert_eq!(copilot_key_action(false, false, VK_F23_CODE, true, true), CopilotHookDecision::SwallowRelease);
+        // and its auto-repeats stay ours
+        assert_eq!(copilot_key_action(true, true, VK_F23_CODE, true, true), CopilotHookDecision::SwallowIgnore);
+        // a press that was never taken is left to Windows, both ways
+        assert_eq!(copilot_key_action(true, true, VK_F23_CODE, true, false), CopilotHookDecision::PassThrough);
+        assert_eq!(copilot_key_action(true, false, VK_F23_CODE, true, false), CopilotHookDecision::PassThrough);
+        assert_eq!(copilot_key_action(true, false, 0x20, false, true), CopilotHookDecision::PassThrough, "other keys");
     }
 }

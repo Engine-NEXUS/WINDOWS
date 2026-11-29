@@ -8,6 +8,7 @@ import { LoadingIndicator } from "./LoadingIndicator";
 import { ResponseCaption } from "./ResponseCaption";
 import { SpeechPill } from "./SpeechPill";
 import { ActionReceipt } from "./ActionReceipt";
+import { NotTypedCard } from "./NotTypedCard";
 import { TourOverlay } from "./TourOverlay";
 import { AnalyseWave } from "./AnalyseWave";
 import { HandOverlay } from "./HandOverlay";
@@ -387,6 +388,7 @@ function StageApp() {
       <ResponseCaption />
       <SpeechPill />
       <ActionReceipt />
+      <NotTypedCard />
       <CaptionLiveRegion />
     </div>
   );

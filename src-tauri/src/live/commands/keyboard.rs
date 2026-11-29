@@ -44,7 +44,7 @@ pub fn type_text(text: &str) -> Result<(), String> {
 
 /// Paste text via clipboard (Ctrl+V / Cmd+V on macOS).
 /// Restores the previous clipboard contents after pasting.
-fn paste_text(text: &str) -> Result<(), String> {
+pub(crate) fn paste_text(text: &str) -> Result<(), String> {
     let mut clipboard = arboard::Clipboard::new()
         .map_err(|e| format!("clipboard init: {e}"))?;
 

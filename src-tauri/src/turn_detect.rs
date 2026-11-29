@@ -70,8 +70,7 @@ fn mel_filters() -> Vec<[f32; N_FREQ]> {
 
 struct Tables {
     window: Vec<f64>,
-    cos_t: Vec<f64>,
-    sin_t: Vec<f64>,
+    fft: std::sync::Arc<dyn rustfft::Fft<f64>>,
     filters: Vec<[f32; N_FREQ]>,
 }
 
@@ -81,15 +80,8 @@ fn tables() -> &'static Tables {
         let window: Vec<f64> = (0..N_FFT)
             .map(|i| 0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / N_FFT as f64).cos())
             .collect();
-        let (mut cos_t, mut sin_t) = (vec![0f64; N_FREQ * N_FFT], vec![0f64; N_FREQ * N_FFT]);
-        for k in 0..N_FREQ {
-            for t in 0..N_FFT {
-                let a = 2.0 * std::f64::consts::PI * ((k * t) % N_FFT) as f64 / N_FFT as f64;
-                cos_t[k * N_FFT + t] = a.cos();
-                sin_t[k * N_FFT + t] = a.sin();
-            }
-        }
-        Tables { window, cos_t, sin_t, filters: mel_filters() }
+        let fft = rustfft::FftPlanner::<f64>::new().plan_fft_forward(N_FFT);
+        Tables { window, fft, filters: mel_filters() }
     })
 }
 
@@ -122,24 +114,19 @@ pub fn log_mel(samples: &[f32]) -> Vec<f32> {
         padded.push(wave[WINDOW_SAMPLES - 1 - i]);
     }
 
-    let Tables { window, cos_t, sin_t, filters } = tables();
+    let Tables { window, fft, filters } = tables();
 
     let mut mel = vec![0f32; N_MELS * N_FRAMES];
     let mut power = [0f64; N_FREQ];
-    let mut frame = [0f64; N_FFT];
+    let mut buf = [rustfft::num_complex::Complex::new(0.0f64, 0.0f64); N_FFT];
     for f in 0..N_FRAMES {
         let off = f * HOP;
         for t in 0..N_FFT {
-            frame[t] = padded[off + t] as f64 * window[t];
+            buf[t] = rustfft::num_complex::Complex::new(padded[off + t] as f64 * window[t], 0.0);
         }
+        fft.process(&mut buf);
         for k in 0..N_FREQ {
-            let (c, sn) = (&cos_t[k * N_FFT..(k + 1) * N_FFT], &sin_t[k * N_FFT..(k + 1) * N_FFT]);
-            let (mut re, mut im) = (0f64, 0f64);
-            for t in 0..N_FFT {
-                re += frame[t] * c[t];
-                im -= frame[t] * sn[t];
-            }
-            power[k] = re * re + im * im;
+            power[k] = buf[k].norm_sqr();
         }
         for m in 0..N_MELS {
             let mut acc = 0f64;

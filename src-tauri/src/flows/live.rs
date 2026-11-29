@@ -303,6 +303,14 @@ pub(crate) async fn resume<R: Runtime>(app: &AppHandle<R>, request_id: String, p
     }
 }
 
+/// Per-capability execution timeout so a hung network/bridge call never stalls a flow forever.
+fn cap_timeout_for(cap: &str) -> Duration {
+    match cap {
+        "whatsapp.send" => Duration::from_secs(30),
+        _ => Duration::from_secs(15),
+    }
+}
+
 async fn drive<R: Runtime>(app: &AppHandle<R>, mut run: FlowRun, request_id: String, cancel: Arc<AtomicBool>, mut said: Vec<String>) -> Outcome {
     let stopped = |run: &FlowRun| {
         tracing::info!("[FLOW] {}", run.stopped_line());
@@ -345,7 +353,10 @@ async fn drive<R: Runtime>(app: &AppHandle<R>, mut run: FlowRun, request_id: Str
                 return Outcome::Asked;
             }
             Next::Run { cap, inputs } => {
-                let result = run_cap(app, cap, &inputs, &cancel).await;
+                let result = match tokio::time::timeout(cap_timeout_for(cap), run_cap(app, cap, &inputs, &cancel)).await {
+                    Ok(r) => r,
+                    Err(_) => Err(format!("{cap} timed out")),
+                };
                 // A stop that arrived while the step ran wins over its result: nothing more is said or done.
                 if cancel.load(Ordering::Relaxed) {
                     return stopped(&run);

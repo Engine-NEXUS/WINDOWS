@@ -460,22 +460,21 @@ fn readable_text(el: &UIElement) -> Option<String> {
         })?;
     (text.chars().count() <= 65_536).then_some(text)
 }
+/// Type through `send`, after checking the window and the field. `Ok(true)` = the field now shows the text; `Ok(false)`
+/// = sent, but it could not be confirmed. An error means nothing was sent.
 pub fn insert_text_checked(
     text: &str,
     send: impl FnOnce() -> Result<(), String>,
-) -> Result<bool, String> {
-    let lookup_start = Instant::now();
-    let window = foreground().ok_or("No target window.")?;
-    check_window(&window)?;
-    let a = UIAutomation::new().map_err(|e| e.to_string())?;
-    let el = a.get_focused_element().map_err(|e| e.to_string())?;
-    if el.is_password().unwrap_or(true)
-        || !el.is_enabled().unwrap_or(false)
-        || el.is_offscreen().unwrap_or(true)
-    {
-        return Err("The focused field is protected or unavailable.".into());
+) -> Result<bool, InsertError> {
+    let window = foreground().ok_or_else(|| InsertError::Window("No target window.".into()))?;
+    check_window(&window).map_err(InsertError::Window)?;
+    let a = UIAutomation::new().map_err(|_| InsertError::PasswordUnknown)?;
+    let el = a.get_focused_element().map_err(|_| InsertError::PasswordUnknown)?;
+    if let Some(why) = precheck(el.is_password().ok(), el.is_enabled().ok(), el.is_offscreen().ok()) {
+        return Err(why);
     }
-    let id = el.get_runtime_id().map_err(|e| e.to_string())?;
+    // A field without a readable identity can still be typed into; it just cannot be confirmed afterwards.
+    let id = el.get_runtime_id().ok();
     let before = readable_text(&el);
     let selection = el
         .get_pattern::<UITextPattern>()
@@ -483,21 +482,19 @@ pub fn insert_text_checked(
         .and_then(|p| p.get_selection().ok())
         .filter(|v| v.len() == 1)
         .and_then(|v| v[0].get_text(65_536).ok());
-    check_window(&window)?;
     if crate::ghost::stop_requested() && crate::ghost::session_active() {
-        return Err("Stopped before typing.".into());
+        return Err(InsertError::Stopped);
     }
-    if a.get_focused_element()
-        .and_then(|e| e.get_runtime_id())
-        .map_err(|e| e.to_string())?
-        != id
-    {
-        return Err("The target field changed before typing.".into());
+    let now = a.get_focused_element().and_then(|e| e.get_runtime_id()).ok();
+    if matches!((&id, &now), (Some(first), Some(second)) if first != second) {
+        return Err(InsertError::FieldChanged);
     }
-    if lookup_start.elapsed().as_millis() > VERIFY_MS as u128 {
-        return Err("Text target observation timed out before typing.".into());
-    }
-    send()?;
+    // Last, because the reads above can be slow: the same window must still be in front.
+    check_window(&window).map_err(InsertError::Window)?;
+    send().map_err(InsertError::Send)?;
+    // The text has been sent: from here on nothing is a failure, only "not confirmed" (saying it failed would invite
+    // a second, doubled, dictation).
+    let Some(id) = id else { return Ok(false) };
     let start = Instant::now();
     loop {
         if foreground().as_ref() != Some(&window)
@@ -505,8 +502,8 @@ pub fn insert_text_checked(
         {
             return Ok(false);
         }
-        let current = a.get_focused_element().map_err(|e| e.to_string())?;
-        if current.get_runtime_id().map_err(|e| e.to_string())? != id {
+        let Ok(current) = a.get_focused_element() else { return Ok(false) };
+        if current.get_runtime_id().ok().as_ref() != Some(&id) {
             return Ok(false);
         }
         if let (Some(before), Some(after)) = (&before, readable_text(&current)) {

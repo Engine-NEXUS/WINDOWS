@@ -44,6 +44,161 @@ pub struct EchoGate {
     recent: [f32; REF_WINDOW],
 }
 
+/// Pure-Rust WebRTC AEC3 processor (`sonora`) operating on 10 ms (160-sample @ 16 kHz) mono frames.
+/// Used to subtract NEXUS's own TTS playback from the mic stream before VAD/barge-in.
+pub struct AecProcessor {
+    apm: sonora::AudioProcessing,
+}
+
+impl AecProcessor {
+    pub const FRAME: usize = 160;
+    pub const SAMPLE_RATE: u32 = 16_000;
+
+    pub fn new() -> Self {
+        let config = sonora::Config {
+            echo_canceller: Some(sonora::config::EchoCanceller::default()),
+            noise_suppression: Some(sonora::config::NoiseSuppression::default()),
+            ..Default::default()
+        };
+        let apm = sonora::AudioProcessing::builder()
+            .config(config)
+            .capture_config(sonora::StreamConfig::new(Self::SAMPLE_RATE, 1))
+            .render_config(sonora::StreamConfig::new(Self::SAMPLE_RATE, 1))
+            .build();
+        Self { apm }
+    }
+
+    /// Feed a 10 ms (160-sample) far-end TTS playback frame into the echo canceller.
+    pub fn push_render_10ms(&mut self, frame: &[f32]) -> Result<(), String> {
+        if frame.len() != Self::FRAME {
+            return Err(format!("aec render: expected {} samples, got {}", Self::FRAME, frame.len()));
+        }
+        let mut dummy = [0.0f32; Self::FRAME];
+        self.apm
+            .process_render_f32(&[frame], &mut [&mut dummy])
+            .map_err(|e| format!("aec render: {e:?}"))
+    }
+
+    /// Process a 10 ms (160-sample) near-end mic frame and write the echo-cancelled audio to `out`.
+    pub fn process_capture_10ms(&mut self, near: &[f32], out: &mut [f32]) -> Result<(), String> {
+        if near.len() != Self::FRAME || out.len() != Self::FRAME {
+            return Err(format!(
+                "aec capture: expected {} samples, got near={} out={}",
+                Self::FRAME,
+                near.len(),
+                out.len()
+            ));
+        }
+        self.apm
+            .process_capture_f32(&[near], &mut [out])
+            .map_err(|e| format!("aec capture: {e:?}"))
+    }
+}
+
+impl Default for AecProcessor {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+const MAX_RENDER_SAMPLES: usize = 16_000 * 8; // 8 s cap
+
+struct AecEngine {
+    aec: AecProcessor,
+    render_ring: std::collections::VecDeque<f32>,
+    active: bool,
+}
+
+impl AecEngine {
+    fn new() -> Self {
+        Self {
+            aec: AecProcessor::new(),
+            render_ring: std::collections::VecDeque::with_capacity(16_000),
+            active: false,
+        }
+    }
+
+    fn reset(&mut self) {
+        self.render_ring.clear();
+        self.active = false;
+        self.aec = AecProcessor::new();
+    }
+}
+
+static AEC_ENGINE: once_cell::sync::Lazy<parking_lot::Mutex<AecEngine>> =
+    once_cell::sync::Lazy::new(|| parking_lot::Mutex::new(AecEngine::new()));
+
+fn resample_16k(samples: &[f32], from_sr: u32) -> Vec<f32> {
+    if from_sr == AecProcessor::SAMPLE_RATE || from_sr == 0 || samples.is_empty() {
+        return samples.to_vec();
+    }
+    let ratio = from_sr as f64 / AecProcessor::SAMPLE_RATE as f64;
+    let out_len = (samples.len() as f64 / ratio) as usize;
+    (0..out_len)
+        .map(|i| {
+            let p = i as f64 * ratio;
+            let k = p as usize;
+            let frac = (p - k as f64) as f32;
+            let a = samples[k.min(samples.len() - 1)];
+            let b = samples[(k + 1).min(samples.len() - 1)];
+            a + (b - a) * frac
+        })
+        .collect()
+}
+
+/// Tap mono TTS playback samples into the AEC3 far-end reference ring (called from `tts.rs`).
+pub fn push_render_audio(sample_rate: u32, samples: &[f32]) {
+    if samples.is_empty() {
+        return;
+    }
+    let resampled = resample_16k(samples, sample_rate);
+    let mut g = AEC_ENGINE.lock();
+    g.active = true;
+    for s in resampled {
+        if g.render_ring.len() >= MAX_RENDER_SAMPLES {
+            g.render_ring.pop_front();
+        }
+        g.render_ring.push_back(s);
+    }
+}
+
+/// Clear the AEC3 render buffer and state (called when TTS ends or resets).
+pub fn reset_aec() {
+    AEC_ENGINE.lock().reset();
+}
+
+/// Process a 16 kHz mono mic chunk through AEC3 if TTS render audio is active.
+/// Non-blocking (`try_lock`): returns `None` if no render tap is active or if locked,
+/// allowing `wakeword_oww.rs` to fall back cleanly to `EchoGate`.
+pub fn aec_process_chunk(near: &[f32]) -> Option<Vec<f32>> {
+    if near.is_empty() || near.len() % AecProcessor::FRAME != 0 {
+        return None;
+    }
+    let mut g = AEC_ENGINE.try_lock()?;
+    if !g.active {
+        return None;
+    }
+    let mut cleaned = vec![0.0f32; near.len()];
+    let mut far_frame = [0.0f32; AecProcessor::FRAME];
+    for (in_chunk, out_chunk) in near
+        .chunks_exact(AecProcessor::FRAME)
+        .zip(cleaned.chunks_exact_mut(AecProcessor::FRAME))
+    {
+        for s in &mut far_frame {
+            *s = g.render_ring.pop_front().unwrap_or(0.0);
+        }
+        if g.aec.push_render_10ms(&far_frame).is_err()
+            || g.aec.process_capture_10ms(in_chunk, out_chunk).is_err()
+        {
+            return None;
+        }
+    }
+    if g.render_ring.is_empty() {
+        g.active = false;
+    }
+    Some(cleaned)
+}
+
 impl EchoGate {
     pub const fn new() -> Self {
         Self {
@@ -313,5 +468,48 @@ mod tests {
         assert!(gate.is_voice_chunk(0.2, Some(0.5), 0.25));
         assert!(!gate.is_voice_chunk(0.005, None, 1.0));
         assert!(gate.is_voice_chunk(0.05, None, 1.0));
+    }
+
+    #[test]
+    fn aec_processor_validates_frame_len_and_attenuates_synthetic_echo() {
+        let mut aec = AecProcessor::new();
+        assert!(aec.push_render_10ms(&[0.0; 10]).is_err());
+        let mut out = [0.0f32; AecProcessor::FRAME];
+        assert!(aec.process_capture_10ms(&[0.0; 10], &mut out).is_err());
+
+        // Feed 2.5 s of delayed synthetic echo (40 ms delay) and verify post-convergence RMS drops.
+        let mut ring = std::collections::VecDeque::new();
+        let mut in_sq = 0.0f64;
+        let mut out_sq = 0.0f64;
+        for f in 0..250 {
+            let mut far = [0.0f32; AecProcessor::FRAME];
+            for i in 0..AecProcessor::FRAME {
+                let t = (f * AecProcessor::FRAME + i) as f32 / AecProcessor::SAMPLE_RATE as f32;
+                far[i] = 0.25 * (2.0 * std::f32::consts::PI * 240.0 * t).sin()
+                    + 0.15 * (2.0 * std::f32::consts::PI * 520.0 * t).sin();
+            }
+            aec.push_render_10ms(&far).unwrap();
+            ring.push_back(far);
+            let echo = if ring.len() > 4 { ring.pop_front().unwrap() } else { [0.0f32; AecProcessor::FRAME] };
+            let near: [f32; AecProcessor::FRAME] = echo.map(|x| 0.45 * x);
+            aec.process_capture_10ms(&near, &mut out).unwrap();
+            if f >= 150 {
+                in_sq += near.iter().map(|&x| (x as f64) * (x as f64)).sum::<f64>();
+                out_sq += out.iter().map(|&x| (x as f64) * (x as f64)).sum::<f64>();
+            }
+        }
+        assert!(out_sq < in_sq * 0.25, "expected >6 dB echo reduction, got in_sq={in_sq} out_sq={out_sq}");
+    }
+
+    #[test]
+    fn aec_render_tap_processes_80ms_chunk_and_resets_cleanly() {
+        reset_aec();
+        assert!(aec_process_chunk(&[0.0; 1280]).is_none(), "inactive without render tap");
+        let render = vec![0.1f32; 1280];
+        push_render_audio(16_000, &render);
+        let cleaned = aec_process_chunk(&[0.05f32; 1280]).expect("active after render push");
+        assert_eq!(cleaned.len(), 1280);
+        reset_aec();
+        assert!(aec_process_chunk(&[0.0; 1280]).is_none(), "reset clears active state");
     }
 }

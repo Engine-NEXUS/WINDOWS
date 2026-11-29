@@ -23,6 +23,7 @@ import { appendLog, loadLog, type LogEntry } from "./featureLog";
 import { SpeechModelCard } from "./SpeechModelCard";
 
 type Confirm = { kind: "off"; id: string } | { kind: "safe" } | { kind: "defaults" } | null;
+type LaptopCapabilities = { isOwnerLaptop: boolean; hasCopilotWake: boolean };
 
 const FILTERS: { id: Filter; label: string }[] = [
   { id: "all", label: "All" },
@@ -45,6 +46,7 @@ export function FeaturesPage() {
   const [testing, setTesting] = useState<string | null>(null);
   const [audit, setAudit] = useState<AuditReport | null>(null);
   const [log, setLog] = useState<LogEntry[]>(() => loadLog());
+  const [laptopCaps, setLaptopCaps] = useState<LaptopCapabilities>({ isOwnerLaptop: false, hasCopilotWake: false });
 
   const reload = useCallback(async (): Promise<SettingsMap> => {
     const s = await invoke<SettingsMap>("get_settings");
@@ -54,6 +56,9 @@ export function FeaturesPage() {
 
   useEffect(() => {
     reload().catch((e) => setError(`Could not read settings: ${String(e)}`));
+    invoke<LaptopCapabilities>("get_laptop_capabilities")
+      .then((caps) => setLaptopCaps(caps))
+      .catch(() => setLaptopCaps({ isOwnerLaptop: false, hasCopilotWake: false }));
   }, [reload]);
 
   /** Apply a patch, then verify against what the backend now reports. */
@@ -96,8 +101,15 @@ export function FeaturesPage() {
     setTesting(null);
   };
 
-  const list = useMemo(() => (settings ? FEATURES.filter((f) => matches(settings, f, filter, query)) : []), [settings, filter, query]);
-  const onCount = settings ? FEATURES.filter((f) => isOn(settings, f)).length : 0;
+  const visibleFeatures = useMemo(
+    () => FEATURES.filter((f) => !f.ownerLaptopOnly || laptopCaps.isOwnerLaptop),
+    [laptopCaps.isOwnerLaptop],
+  );
+  const list = useMemo(
+    () => (settings ? visibleFeatures.filter((f) => matches(settings, f, filter, query)) : []),
+    [settings, visibleFeatures, filter, query],
+  );
+  const onCount = settings ? visibleFeatures.filter((f) => isOn(settings, f)).length : 0;
 
   if (!settings) {
     return (
@@ -120,7 +132,7 @@ export function FeaturesPage() {
       {note && <div className="hx-note">{note}</div>}
 
       <div className="hx-card" style={{ padding: "12px 14px" }}>
-        <div className="hx-switch-title">{onCount} of {FEATURES.length} features on</div>
+        <div className="hx-switch-title">{onCount} of {visibleFeatures.length} features on</div>
         <div className="hx-switch-sub">Each switch takes effect as shown on its row. A switch only moves when NEXUS confirms the change.</div>
         <input className="hx-input" placeholder="Search features" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search features" style={{ marginTop: 10 }} />
         <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>

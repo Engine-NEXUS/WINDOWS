@@ -2,7 +2,8 @@
 //!
 //! * **Hold Ctrl+Space** with the cursor in a text box: what you say is typed there; letting go means done. With no
 //!   text box under the cursor the same hold is a command (see hotkey.rs). A tap is always a command.
-//! * **"Nexus, type for me"**: the microphone stays open, sentence after sentence, and each is typed. **"done"** said
+//! * **"Nexus, type for me"**: NEXUS says "Ghostwriter on, sir", then the microphone stays open, sentence after
+//!   sentence, and each is typed. **"done"** said
 //!   on its own ends it and leaves the text; **"Nexus, send"** presses the send key once, only in the window the
 //!   typing went into. Ctrl+Space also ends it, and so do 30 quiet seconds.
 //!
@@ -21,6 +22,17 @@ const IDLE_END: Duration = Duration::from_secs(30);
 const SETTLE: Duration = Duration::from_millis(800);
 /// How long to wait for NEXUS to start announcing the typing mode before opening the microphone anyway.
 const ANNOUNCE_WAIT: Duration = Duration::from_millis(2500);
+/// After the start line the microphone opens this soon: the user speaks as soon as they hear it end.
+const START_TAIL: Duration = Duration::from_millis(150);
+const START_SETTLE: Duration = Duration::from_millis(150);
+/// What NEXUS says when hands-free typing is ready, in turn. Each is a stock voice line (`tts::CACHED_PHRASES`).
+const START_LINES: [&str; 2] = ["Ghostwriter on, sir.", "Ghostwriter initialized, sir."];
+/// The request ids of the start line begin with this; the frontend and the voice treat that speech differently.
+pub(crate) const START_REQUEST_PREFIX: &str = "typing_start_";
+/// How long to wait before looking for a text box a second time.
+const LOOK_AGAIN: Duration = Duration::from_millis(350);
+/// The same for the held key, whose answer is needed by the time the key comes up.
+const LOOK_AGAIN_HELD: Duration = Duration::from_millis(200);
 /// Short, so the gap between one sentence and the next recording stays under one audio chunk.
 const TICK: Duration = Duration::from_millis(20);
 
@@ -53,25 +65,60 @@ fn is_editor_app(process: &str) -> bool {
         .any(|p| process.eq_ignore_ascii_case(p))
 }
 
+/// What the focused control says about itself: enough to decide and to explain a "no" in the log. Never its text.
+#[derive(Debug, Clone)]
+pub(crate) struct Field {
+    pub process: String,
+    pub control: String,
+    pub read_only: Option<bool>,
+    pub typable: bool,
+}
+
 #[cfg(target_os = "windows")]
-fn focused_is_text_box() -> bool {
+fn read_field() -> Result<Field, String> {
     use uiautomation::patterns::UIValuePattern;
     use uiautomation::types::ControlType;
-    let Ok(automation) = uiautomation::UIAutomation::new() else { return false };
-    let Ok(element) = automation.get_focused_element() else { return false };
-    let control = match element.get_control_type() {
-        Ok(ControlType::Edit) => Control::Edit,
-        Ok(ControlType::Document) => Control::Document,
-        Ok(ControlType::ComboBox | ControlType::Group | ControlType::Pane | ControlType::Custom) => Control::Container,
+    let process = crate::browser_url::foreground_process_name().unwrap_or_default();
+    let unreadable = |e: uiautomation::Error| format!("app={process} field unreadable: {e}");
+    let automation = uiautomation::UIAutomation::new().map_err(unreadable)?;
+    let element = automation.get_focused_element().map_err(unreadable)?;
+    let kind = element.get_control_type().map_err(unreadable)?;
+    let control = match kind {
+        ControlType::Edit => Control::Edit,
+        ControlType::Document => Control::Document,
+        ControlType::ComboBox | ControlType::Group | ControlType::Pane | ControlType::Custom => Control::Container,
         _ => Control::Other,
     };
     let read_only = element.get_pattern::<UIValuePattern>().ok().and_then(|p| p.is_readonly().ok());
-    let process = crate::browser_url::foreground_process_name().unwrap_or_default();
-    is_text_box(control, read_only, is_editor_app(&process))
+    let typable = is_text_box(control, read_only, is_editor_app(&process));
+    Ok(Field { process, control: format!("{kind:?}"), read_only, typable })
 }
 #[cfg(not(target_os = "windows"))]
-fn focused_is_text_box() -> bool {
-    false
+fn read_field() -> Result<Field, String> {
+    Err("reading fields is not supported on this system".into())
+}
+
+/// Look for a text box, and once more after `pause` if the first look says no: some apps only describe their fields
+/// after they have been asked once. `Err` says what was seen. Pure apart from `look` and the pause.
+pub(crate) fn look_twice(mut look: impl FnMut() -> Result<Field, String>, pause: Duration) -> Result<(), String> {
+    let mut seen = String::new();
+    for attempt in 0..2 {
+        if attempt == 1 {
+            std::thread::sleep(pause);
+        }
+        match look() {
+            Ok(field) if field.typable => return Ok(()),
+            Ok(field) => {
+                seen = format!("app={} control={} read_only={:?}", field.process, field.control, field.read_only)
+            }
+            Err(why) => seen = why,
+        }
+    }
+    Err(seen)
+}
+
+fn text_box_now() -> Result<(), String> {
+    look_twice(read_field, LOOK_AGAIN)
 }
 
 #[cfg(target_os = "windows")]
@@ -130,7 +177,13 @@ pub(crate) fn note_key_down() {
     BOX_AT_PRESS.store(BOX_UNKNOWN, Ordering::SeqCst);
     WINDOW_AT_PRESS.store(foreground_window(), Ordering::SeqCst);
     std::thread::spawn(|| {
-        let found = if focused_is_text_box() { BOX_YES } else { BOX_NO };
+        let found = match look_twice(read_field, LOOK_AGAIN_HELD) {
+            Ok(()) => BOX_YES,
+            Err(seen) => {
+                tracing::info!("[TYPE] key down: no text box ({seen})");
+                BOX_NO
+            }
+        };
         BOX_AT_PRESS.store(found, Ordering::SeqCst);
     });
 }
@@ -144,20 +197,52 @@ pub(crate) fn box_at_press() -> bool {
     BOX_AT_PRESS.load(Ordering::SeqCst) == BOX_YES
 }
 
-/// Type the transcript of a held capture. Blocking (waits for the modifier keys).
-pub(crate) fn deliver_held<R: Runtime>(app: &AppHandle<R>, text: &str, released_at: Instant) {
-    if text.trim().is_empty() {
-        tracing::info!("[TYPE] held: nothing heard");
+/// Type the transcript of a held capture. Blocking (waits for the modifier keys). Every way of not typing says why.
+pub(crate) fn deliver_held<R: Runtime>(app: &AppHandle<R>, heard: crate::stt::Dictated, released_at: Instant) {
+    if heard.text.trim().is_empty() {
+        tracing::info!("[TYPE] held: nothing to type ({})", heard.dropped.unwrap_or("silence"));
+        say(app, nothing_line(heard.dropped));
         return;
     }
     wait_for_modifiers();
     if let Some(why) = typing_block(modifiers_down(), WINDOW_AT_PRESS.load(Ordering::SeqCst), foreground_window()) {
         tracing::warn!("[TYPE] held: not typed, {why}");
+        not_typed(app, &heard.text, &blocked_line(why), true);
         return;
     }
-    let outcome = crate::dictation::dictate_oneshot(text, dictionary(app));
+    let outcome = crate::dictation::dictate_oneshot(&heard.text, dictionary(app));
     // key up -> words in the window; the words themselves are never logged
     tracing::info!("[TYPE] held: release->done {} ms, {}", released_at.elapsed().as_millis(), outcome_note(&outcome));
+    if let crate::dictation::Outcome::Refused { why, keep } = outcome {
+        not_typed(app, &heard.text, &why, keep);
+    }
+}
+
+/// The held key recorded nothing worth sending to speech-to-text.
+pub(crate) fn held_nothing<R: Runtime>(app: &AppHandle<R>) {
+    say(app, nothing_line(None));
+}
+
+/// Speech-to-text failed for a held capture: there is no text to keep.
+pub(crate) fn held_failed<R: Runtime>(app: &AppHandle<R>) {
+    say(app, "I couldn't turn that into text, sir.");
+}
+
+/// Voice Lock did not recognise the speaker of a held capture.
+pub(crate) fn held_refused_voice<R: Runtime>(app: &AppHandle<R>) {
+    say(app, "That didn't sound like you, sir, so I didn't type it.");
+}
+
+/// What to say when there is nothing to type. Pure.
+pub(crate) fn nothing_line(dropped: Option<&str>) -> &'static str {
+    match dropped {
+        None | Some("quiet" | "too_short") => "I didn't hear anything, sir.",
+        Some(_) => "I didn't catch any words, sir.",
+    }
+}
+
+fn blocked_line(why: &str) -> String {
+    format!("I didn't type that, sir: {why}.")
 }
 
 fn outcome_note(outcome: &crate::dictation::Outcome) -> &'static str {
@@ -167,8 +252,103 @@ fn outcome_note(outcome: &crate::dictation::Outcome) -> &'static str {
         Outcome::Unconfirmed => "sent once, not confirmed in the field",
         Outcome::Undone => "undid the previous text",
         Outcome::Nothing => "nothing to type",
-        Outcome::Refused(_) => "refused",
+        Outcome::Refused { .. } => "refused",
     }
+}
+
+// ─── words that could not be typed ──────────────────────────────────────────
+
+/// How long words that could not be typed are kept.
+const KEEP_FOR: Duration = Duration::from_secs(10 * 60);
+/// The words that could not be typed, as they would have been typed, and when the last of them arrived. In memory
+/// only; never logged or written to disk.
+static KEPT: parking_lot::Mutex<Option<(String, Instant)>> = parking_lot::Mutex::new(None);
+
+/// Add `heard` to the kept words (a later sentence never replaces an earlier one). Returns everything kept.
+fn add_kept(slot: &mut Option<(String, Instant)>, heard: &str) -> Option<String> {
+    let new = readable(heard);
+    if new.is_empty() {
+        return None;
+    }
+    let all = match slot.take().filter(|(_, at)| at.elapsed() < KEEP_FOR) {
+        Some((old, _)) if old.ends_with('\n') => format!("{old}{new}"),
+        Some((old, _)) => format!("{old} {new}"),
+        None => new,
+    };
+    *slot = Some((all.clone(), Instant::now()));
+    Some(all)
+}
+
+/// Put `heard` aside and show everything kept on screen, with Copy and Type again.
+pub(crate) fn keep<R: Runtime>(app: &AppHandle<R>, heard: &str) {
+    let all = add_kept(&mut KEPT.lock(), heard);
+    if let Some(all) = all {
+        let _ = tauri::Emitter::emit(app, "typing:kept", all);
+    }
+}
+
+/// The words as they would have been typed into a document.
+fn readable(heard: &str) -> String {
+    let ctx = crate::dictation_text::Ctx { at_sentence_start: true, ..Default::default() };
+    crate::dictation_text::clean(heard, &ctx).text
+}
+
+fn kept() -> Option<String> {
+    let mut slot = KEPT.lock();
+    if slot.as_ref().is_some_and(|(_, at)| at.elapsed() >= KEEP_FOR) {
+        *slot = None;
+    }
+    slot.as_ref().map(|(text, _)| text.clone())
+}
+
+/// Say why nothing was typed; keep the words unless they were meant for a password or protected place.
+fn not_typed<R: Runtime>(app: &AppHandle<R>, heard: &str, why: &str, may_keep: bool) {
+    if may_keep {
+        keep(app, heard);
+        say(app, &format!("{why} The words are on screen."));
+    } else {
+        say(app, why);
+    }
+}
+
+#[tauri::command]
+pub fn typing_kept_copy() -> Result<(), String> {
+    let words = kept().ok_or("There is nothing kept to copy.")?;
+    arboard::Clipboard::new()
+        .and_then(|mut c| c.set_text(words))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn typing_kept_type() -> Result<(), String> {
+    let words = kept().ok_or("There is nothing kept to type.")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        wait_for_modifiers();
+        // The user asked for it where they clicked, so a field NEXUS does not recognise still gets the words, by
+        // paste: outside a text field a paste does nothing, while key presses could run shortcuts.
+        let found = text_box_now();
+        if let Err(seen) = &found {
+            tracing::info!("[TYPE] type again: no text box recognised ({seen}), pasting");
+        }
+        use crate::dictation::Outcome;
+        match crate::dictation::type_kept(&words, found.is_err()) {
+            Outcome::Refused { why, .. } => Err(why),
+            Outcome::Unconfirmed if found.is_err() => {
+                Err("Pasted where you clicked, but I couldn't confirm it. The words are still here.".to_string())
+            }
+            _ => {
+                *KEPT.lock() = None;
+                Ok(())
+            }
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn typing_kept_dismiss() {
+    *KEPT.lock() = None;
 }
 
 // ─── hands-free typing ──────────────────────────────────────────────────────
@@ -194,7 +374,8 @@ pub(crate) fn classify(text: &str) -> Sentence {
         words.remove(0);
     }
     match words.join(" ").as_str() {
-        "done" | "done typing" | "stop typing" | "stop dictation" => Sentence::Done,
+        "done" | "done typing" | "stop typing" | "stop dictation" | "stop ghostwriter" | "stop ghost writer"
+        | "close ghostwriter" | "close ghost writer" => Sentence::Done,
         "stop" if named => Sentence::Done,
         "send" | "send it" | "send the message" | "send message" if named => Sentence::Send,
         _ => Sentence::Text,
@@ -207,6 +388,8 @@ static FIRST_CAPTURE: AtomicU64 = AtomicU64::new(0);
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 /// Counts notices NEXUS is about to speak during a stream: the pump waits for each before listening again.
 static NOTICES: AtomicU64 = AtomicU64::new(0);
+/// Hands-free sessions announced so far: picks the next start line.
+static STARTS: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Default)]
 struct Stream {
@@ -234,6 +417,26 @@ pub(crate) enum Step {
     End,
 }
 
+/// The start line for the `n`th hands-free session. Pure.
+pub(crate) fn start_line(n: u64) -> &'static str {
+    START_LINES[(n % START_LINES.len() as u64) as usize]
+}
+
+/// How long the voice stays marked as speaking after the audio of `request_id` has ended. `None` = the usual time.
+pub(crate) fn speech_tail(request_id: Option<&str>) -> Option<Duration> {
+    request_id.filter(|id| id.starts_with(START_REQUEST_PREFIX)).map(|_| START_TAIL)
+}
+
+/// Did the microphone pick up NEXUS's own start line? Only the whole line counts. Pure.
+fn is_start_line(text: &str) -> bool {
+    let plain = |s: &str| {
+        s.to_lowercase().replace("ghost writer", "ghostwriter").replace("initialised", "initialized")
+            .chars().filter(|c| c.is_alphanumeric()).collect::<String>()
+    };
+    let heard = plain(text);
+    START_LINES.iter().any(|line| plain(line) == heard)
+}
+
 /// One pump decision. `quiet_for` is `None` while NEXUS has not yet spoken in this stream. Pure.
 pub(crate) fn decide(
     wanted: bool,
@@ -243,13 +446,17 @@ pub(crate) fn decide(
     since_start: Duration,
     quiet_for: Option<Duration>,
     idle_for: Duration,
+    // how long to wait for NEXUS to start speaking, while it has not yet
+    wait_for_voice: Duration,
+    // how long NEXUS must have been quiet after speaking
+    settle: Duration,
 ) -> Step {
     if !wanted || blocked || idle_for >= IDLE_END {
         return Step::End;
     }
     let settled = match quiet_for {
-        Some(quiet) => quiet >= SETTLE,
-        None => since_start >= ANNOUNCE_WAIT,
+        Some(quiet) => quiet >= settle,
+        None => since_start >= wait_for_voice,
     };
     if capturing || speaking || !settled {
         Step::Wait
@@ -271,6 +478,25 @@ pub(crate) fn start_stream<R: Runtime>(app: &AppHandle<R>) {
         let mut notices = NOTICES.load(Ordering::SeqCst);
         let mut spoke = false;
         let mut quiet_since: Option<Instant> = None;
+        let mut settle = SETTLE;
+        // Before anything is said: is there somewhere to type? (Asking also wakes apps that describe fields late.)
+        match text_box_now() {
+            Err(seen) => {
+                tracing::warn!("[TYPE] start: no text box ({seen})");
+                if let Some(s) = STREAM.lock().as_mut() {
+                    s.told_no_box = true;
+                }
+                say(&app, "Click into a text box, sir.");
+            }
+            // Typing may have been ended while the box was looked for: then nothing is announced.
+            Ok(()) if active() && GENERATION.load(Ordering::SeqCst) == generation => {
+                settle = START_SETTLE;
+                let line = start_line(STARTS.fetch_add(1, Ordering::SeqCst));
+                crate::orchestrator::announce_typing_start(&app, line);
+                started = Instant::now();
+            }
+            Ok(()) => {}
+        }
         while active() && GENERATION.load(Ordering::SeqCst) == generation {
             let meeting_state = app.try_state::<std::sync::Arc<crate::meeting_detect::MeetingState>>();
             let speaking = meeting_state.as_ref().is_some_and(|m| m.tts_playing.load(Ordering::Relaxed));
@@ -278,6 +504,7 @@ pub(crate) fn start_stream<R: Runtime>(app: &AppHandle<R>) {
             if latest != notices {
                 // a notice is on its way to the speaker: wait for it as for the first announcement
                 notices = latest;
+                settle = SETTLE;
                 started = Instant::now();
                 spoke = false;
                 quiet_since = None;
@@ -297,7 +524,7 @@ pub(crate) fn start_stream<R: Runtime>(app: &AppHandle<R>) {
             let quiet_for = spoke.then(|| quiet_since.map_or(Duration::ZERO, |t| t.elapsed()));
             let wanted = crate::orchestrator::is_dictation_active();
             let capturing = crate::wakeword_oww::stt_capturing();
-            match decide(wanted, blocked, capturing, speaking, started.elapsed(), quiet_for, idle_for) {
+            match decide(wanted, blocked, capturing, speaking, started.elapsed(), quiet_for, idle_for, ANNOUNCE_WAIT, settle) {
                 Step::End => {
                     end(&app, "stopped, idle, a meeting or Ghost mode");
                     if idle_for >= IDLE_END {
@@ -307,7 +534,11 @@ pub(crate) fn start_stream<R: Runtime>(app: &AppHandle<R>) {
                 }
                 Step::Listen => {
                     if let Some(session) = crate::wakeword_oww::start_typing_capture() {
-                        let _ = FIRST_CAPTURE.compare_exchange(0, session, Ordering::SeqCst, Ordering::SeqCst);
+                        let first = FIRST_CAPTURE.compare_exchange(0, session, Ordering::SeqCst, Ordering::SeqCst).is_ok();
+                        if first && !spoke {
+                            // the line was never heard (no voice): a sound still says "speak now"
+                            crate::wake_cue::play_for_wake(&app);
+                        }
                         crate::window_manager::show_orb_interactive(&app);
                         let _ = tauri::Emitter::emit(&app, "orb:key_held", true);
                         let _ = tauri::Emitter::emit(&app, "orb:hold", ());
@@ -342,9 +573,25 @@ fn say<R: Runtime>(app: &AppHandle<R>, line: &str) {
     crate::orchestrator::announce(app, line);
 }
 
+/// Speech-to-text failed during hands-free typing: end it, and say so.
+pub(crate) fn stream_stt_failed<R: Runtime>(app: &AppHandle<R>) {
+    end(app, "speech-to-text failed");
+    say(app, "I couldn't reach speech recognition, sir, so I stopped typing.");
+}
+
 /// One transcribed sentence of the stream, in the order spoken. Blocking.
-pub(crate) fn sentence<R: Runtime>(app: &AppHandle<R>, text: &str) {
-    if !active() || text.trim().is_empty() {
+pub(crate) fn sentence<R: Runtime>(app: &AppHandle<R>, heard: crate::stt::Dictated) {
+    if heard.text.trim().is_empty() {
+        // silence or engine noise between sentences: nothing was said
+        if let Some(reason) = heard.dropped {
+            tracing::info!("[TYPE] sentence dropped ({reason})");
+        }
+        return;
+    }
+    let text = heard.text.as_str();
+    if !active() {
+        // typing ended while this sentence was being transcribed: keep it rather than lose it
+        keep(app, text);
         return;
     }
     let (window, told_no_box) = match STREAM.lock().as_mut() {
@@ -352,8 +599,15 @@ pub(crate) fn sentence<R: Runtime>(app: &AppHandle<R>, text: &str) {
             s.last_sentence = Some(Instant::now());
             (s.window, s.told_no_box)
         }
-        None => return,
+        None => {
+            keep(app, text);
+            return;
+        }
     };
+    if window == 0 && is_start_line(text) {
+        tracing::info!("[TYPE] sentence dropped (own start line)");
+        return;
+    }
     match classify(text) {
         Sentence::Done => {
             end(app, "done");
@@ -384,11 +638,12 @@ pub(crate) fn sentence<R: Runtime>(app: &AppHandle<R>, text: &str) {
             if let Some(why) = typing_block(modifiers_down(), window, now) {
                 tracing::warn!("[TYPE] not typed: {why}");
                 end(app, why);
-                say(app, "I stopped typing, sir. The window changed.");
+                not_typed(app, text, &format!("I stopped typing, sir: {why}."), true);
                 return;
             }
-            if !focused_is_text_box() {
-                tracing::warn!("[TYPE] not typed: the cursor is not in a text box");
+            if let Err(seen) = text_box_now() {
+                tracing::warn!("[TYPE] not typed: the cursor is not in a text box ({seen})");
+                keep(app, text);
                 if !told_no_box {
                     if let Some(s) = STREAM.lock().as_mut() {
                         s.told_no_box = true;
@@ -400,7 +655,7 @@ pub(crate) fn sentence<R: Runtime>(app: &AppHandle<R>, text: &str) {
             let outcome = crate::dictation::dictate(text, dictionary(app));
             tracing::info!("[TYPE] sentence {}", outcome_note(&outcome));
             match outcome {
-                crate::dictation::Outcome::Refused(why) => say(app, &why),
+                crate::dictation::Outcome::Refused { why, keep } => not_typed(app, text, &why, keep),
                 crate::dictation::Outcome::Typed(_) | crate::dictation::Outcome::Unconfirmed => {
                     if let Some(s) = STREAM.lock().as_mut() {
                         s.window = now;
@@ -450,7 +705,8 @@ mod tests {
 
     #[test]
     fn done_ends_and_sending_needs_the_name() {
-        for t in ["done", "Done.", "Nexus, done", "stop typing", "okay done typing", "Nexus stop"] {
+        for t in ["done", "Done.", "Nexus, done", "stop typing", "okay done typing", "Nexus stop", "Close ghost writer.",
+            "stop ghostwriter"] {
             assert_eq!(classify(t), Sentence::Done, "{t}");
         }
         for t in ["Nexus, send.", "nexus send it", "Hey Nexus, send the message"] {
@@ -479,20 +735,24 @@ mod tests {
     #[test]
     fn the_microphone_opens_after_the_announcement_and_reopens_at_once() {
         let none = Duration::ZERO;
+        let ask = |capturing, speaking, since, quiet, settle| {
+            decide(true, false, capturing, speaking, since, quiet, none, ANNOUNCE_WAIT, settle)
+        };
         // not announced yet: wait, but not for ever
-        assert_eq!(decide(true, false, false, false, S, None, none), Step::Wait);
-        assert_eq!(decide(true, false, false, false, ANNOUNCE_WAIT, None, none), Step::Listen);
-        assert_eq!(decide(true, false, false, true, S, Some(none), none), Step::Wait, "NEXUS is speaking");
-        assert_eq!(decide(true, false, false, false, S, Some(Duration::from_millis(300)), none), Step::Wait, "its echo");
-        assert_eq!(decide(true, false, false, false, S, Some(SETTLE), none), Step::Listen);
-        assert_eq!(decide(true, false, true, false, S, Some(S), none), Step::Wait, "already recording");
+        assert_eq!(ask(false, false, S, None, SETTLE), Step::Wait);
+        assert_eq!(ask(false, false, ANNOUNCE_WAIT, None, SETTLE), Step::Listen);
+        assert_eq!(ask(false, true, S, Some(none), START_SETTLE), Step::Wait, "NEXUS is speaking");
+        assert_eq!(ask(false, false, S, Some(Duration::from_millis(300)), SETTLE), Step::Wait, "a notice's echo");
+        assert_eq!(ask(false, false, S, Some(SETTLE), SETTLE), Step::Listen);
+        assert_eq!(ask(false, false, S, Some(START_SETTLE), START_SETTLE), Step::Listen, "right after the start line");
+        assert_eq!(ask(true, false, S, Some(S), SETTLE), Step::Wait, "already recording");
     }
 
     #[test]
     fn typing_ends_when_stopped_blocked_or_quiet() {
-        assert_eq!(decide(false, false, false, false, S, Some(S), Duration::ZERO), Step::End);
-        assert_eq!(decide(true, true, false, false, S, Some(S), Duration::ZERO), Step::End);
-        assert_eq!(decide(true, false, true, false, S, Some(S), IDLE_END), Step::End);
+        assert_eq!(decide(false, false, false, false, S, Some(S), Duration::ZERO, ANNOUNCE_WAIT, SETTLE), Step::End);
+        assert_eq!(decide(true, true, false, false, S, Some(S), Duration::ZERO, ANNOUNCE_WAIT, SETTLE), Step::End);
+        assert_eq!(decide(true, false, true, false, S, Some(S), IDLE_END, ANNOUNCE_WAIT, SETTLE), Step::End);
     }
 
     #[test]
@@ -508,6 +768,122 @@ mod tests {
         assert!(sends_with_ctrl_enter("Inbox - Gmail - Brave", "brave.exe"));
         assert!(sends_with_ctrl_enter("Re: hello", "OUTLOOK.EXE"));
         assert!(!sends_with_ctrl_enter("WhatsApp", "whatsapp.exe"));
+    }
+
+    #[test]
+    fn every_empty_result_has_a_line_that_says_what_happened() {
+        assert_eq!(nothing_line(None), nothing_line(Some("quiet")));
+        assert_eq!(nothing_line(Some("too_short")), "I didn't hear anything, sir.");
+        assert_eq!(nothing_line(Some("prompt_echo")), "I didn't catch any words, sir.");
+    }
+
+    #[test]
+    fn kept_words_are_shown_as_they_would_have_been_typed() {
+        assert_eq!(readable("dear sam comma new line thanks"), "Dear sam,\nThanks");
+        assert_eq!(readable("um"), "", "nothing worth keeping");
+    }
+
+    /// The paths that receive a transcript must each end by typing, keeping or saying something.
+    #[test]
+    fn no_dictation_path_ends_in_silence() {
+        let src = include_str!("typing.rs");
+        let held = src.split("pub(crate) fn deliver_held").nth(1).unwrap().split("pub(crate) fn held_nothing").next().unwrap();
+        for exit in held.split("return;").take(held.matches("return;").count()) {
+            assert!(exit.contains("say(app") || exit.contains("not_typed(app"), "a held capture returns without a word");
+        }
+        let wake = include_str!("wakeword_oww.rs");
+        for call in ["typing::deliver_held(", "typing::held_failed(", "typing::held_nothing(", "typing::held_refused_voice(",
+            "typing::keep(", "typing::sentence(", "typing::stream_stt_failed("] {
+            assert!(wake.contains(call), "the capture thread no longer calls {call}");
+        }
+        assert!(!wake.contains("transcribe_samples(&samples, &client, Some(&app_for_stt), vocabulary)"),
+            "dictation must not use the command filter");
+        let muted = wake.split("let suppressed = hand_muted").nth(1).unwrap().split(';').next().unwrap();
+        assert!(muted.contains("crate::typing::active()"), "a wake word during hands-free typing starts a second turn");
+    }
+
+    fn field(typable: bool) -> Field {
+        Field { process: "app.exe".into(), control: "Document".into(), read_only: Some(!typable), typable }
+    }
+
+    #[test]
+    fn a_field_described_late_is_found_on_the_second_look() {
+        let mut looks = vec![Ok(field(true)), Ok(field(false))];
+        assert_eq!(look_twice(|| looks.pop().unwrap(), Duration::ZERO), Ok(()));
+        let mut looks = vec![Ok(field(true)), Err("app=a.exe field unreadable".to_string())];
+        assert_eq!(look_twice(|| looks.pop().unwrap(), Duration::ZERO), Ok(()), "an error is looked at again too");
+        let mut count = 0;
+        let seen = look_twice(|| { count += 1; Ok(field(false)) }, Duration::ZERO).unwrap_err();
+        assert_eq!(count, 2, "exactly two looks");
+        assert_eq!(seen, "app=app.exe control=Document read_only=Some(true)", "the log says what was seen");
+        let mut count = 0;
+        assert_eq!(look_twice(|| { count += 1; Ok(field(true)) }, Duration::ZERO), Ok(()));
+        assert_eq!(count, 1, "no second look when the first finds it");
+    }
+
+    #[test]
+    fn every_kept_sentence_survives_the_next_one() {
+        let mut slot = None;
+        assert_eq!(add_kept(&mut slot, "meet at five").as_deref(), Some("Meet at five"));
+        assert_eq!(add_kept(&mut slot, "bring the notes.").as_deref(), Some("Meet at five Bring the notes."));
+        assert_eq!(add_kept(&mut slot, "um"), None, "nothing to add");
+        assert_eq!(slot.as_ref().map(|(t, _)| t.as_str()), Some("Meet at five Bring the notes."));
+        slot = Some(("old words".into(), Instant::now().checked_sub(KEEP_FOR).unwrap_or_else(Instant::now)));
+        if slot.as_ref().unwrap().1.elapsed() >= KEEP_FOR {
+            assert_eq!(add_kept(&mut slot, "new words").as_deref(), Some("New words"), "expired words are dropped");
+        }
+    }
+
+    #[test]
+    fn the_start_line_alternates_and_the_microphone_follows_it_closely() {
+        assert_eq!(start_line(0), "Ghostwriter on, sir.");
+        assert_eq!(start_line(1), "Ghostwriter initialized, sir.");
+        assert_eq!(start_line(2), start_line(0));
+        assert!(START_TAIL + START_SETTLE <= Duration::from_millis(400), "words said right after the line are not lost");
+        assert_eq!(speech_tail(Some("typing_start_7")), Some(START_TAIL));
+        assert_eq!(speech_tail(Some("5f2cd5e79f18")), None, "every other line keeps the usual time");
+        assert_eq!(speech_tail(None), None);
+        let voices = include_str!("tts.rs");
+        for line in START_LINES {
+            assert!(voices.contains(&format!("\"{}\",", line.trim_end_matches('.'))), "not a stock voice line: {line}");
+        }
+        assert!(voices.contains("crate::typing::speech_tail("), "the voice no longer shortens the tail");
+        let screen = include_str!("../../frontend/src/net/orchestrator.ts");
+        assert!(screen.contains(&format!("\"{START_REQUEST_PREFIX}\"")), "the screen no longer knows the start line");
+    }
+
+    #[test]
+    fn nexus_never_types_its_own_start_line() {
+        for t in ["Ghostwriter on, sir.", "ghost writer on sir", "Ghostwriter initialised, sir."] {
+            assert!(is_start_line(t), "{t}");
+        }
+        for t in ["sir", "Ghostwriter on, sir, and then some", "the ghostwriter is on", ""] {
+            assert!(!is_start_line(t), "{t}");
+        }
+    }
+
+    #[test]
+    fn hands_free_typing_looks_for_the_box_then_says_it_is_on() {
+        let src = include_str!("typing.rs");
+        let start = src.split("pub(crate) fn start_stream").nth(1).unwrap().split("while active()").next().unwrap();
+        let look = start.find("match text_box_now()").expect("the box is looked for first");
+        let line = start.find("announce_typing_start(&app, line)").expect("then it says it is on");
+        let none = start.find("Click into a text box").expect("or it says where to click");
+        assert!(look < none && none < line);
+        assert!(!start.contains("play_for_wake"), "the spoken line is the signal, not the wake sound again");
+        assert!(start.contains("settle = START_SETTLE;"), "the microphone follows the start line at once");
+        assert!(
+            src[..src.find("#[cfg(test)]").unwrap()].contains("if window == 0 && is_start_line(text) {"),
+            "an echo of the start line is not typed"
+        );
+        // the shipping code only: this test would otherwise find its own strings
+        let prod = &src[..src.find("#[cfg(test)]").unwrap()];
+        assert!(prod.contains("if first && !spoke {"), "with no voice, a sound still marks the start");
+        let again = src.split("pub async fn typing_kept_type").nth(1).unwrap().split("pub fn typing_kept_dismiss").next().unwrap();
+        assert!(again.contains("type_kept(&words, found.is_err())"), "outside a recognised box the words are pasted, never keyed");
+        let router = include_str!("orchestrator.rs");
+        let arm = router.split("ParsedIntent::StartDictation => {").nth(1).unwrap().split("ParsedIntent::StopDictation").next().unwrap();
+        assert!(arm.contains("if crate::ghost::session_active()"), "outside Ghost Mode the router adds no second line");
     }
 
     #[test]

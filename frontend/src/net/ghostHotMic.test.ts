@@ -84,9 +84,9 @@ describe("maybeGhostRelisten", () => {
     useAssistant.setState({ ghostActive: false });
   });
 
-  it("no-ops outside ghost mode: the only IPC is the typing-session check", async () => {
+  it("no-ops outside ghost mode without touching IPC", async () => {
     expect(await maybeGhostRelisten()).toBe(false);
-    expect(invokeMock.mock.calls.map((c) => c[0])).toEqual(["typing_mode_active"]);
+    expect(invokeMock).not.toHaveBeenCalled();
   });
 
   it("skips the loop in meeting mode", async () => {
@@ -104,25 +104,11 @@ describe("endGhostTurn", () => {
     useAssistant.setState({ ghostActive: false, state: "speaking", visible: true });
   });
 
-  it("outside ghost mode and typing it is exactly reset(): no relisten", async () => {
+  it("outside ghost mode it is exactly reset(): no relisten, no IPC", async () => {
     await endGhostTurn();
-    expect(invokeMock.mock.calls.map((c) => c[0])).toEqual(["typing_mode_active"]);
+    expect(invokeMock).not.toHaveBeenCalled();
     expect(triggerFollowupListenMock).not.toHaveBeenCalled();
     expect(useAssistant.getState().state).toBe("idle");
-  });
-
-  it("a typing session (type for me / Ghostwriter) reopens the mic for the next sentence", async () => {
-    invokeMock.mockImplementation(async (cmd: string) => (cmd === "typing_mode_active" ? true : false));
-    useAssistant.setState({ ghostActive: false, state: "speaking", visible: true });
-    await endGhostTurn();
-    expect(triggerFollowupListenMock).toHaveBeenCalledTimes(1);
-    expect(useAssistant.getState().state).toBe("idle");
-  });
-
-  it("when 'done' closed the typing session the mic stays closed", async () => {
-    invokeMock.mockImplementation(async () => false);
-    await endGhostTurn();
-    expect(triggerFollowupListenMock).not.toHaveBeenCalled();
   });
 
   it("inside ghost mode it relistens before resetting (loop stays alive)", async () => {
@@ -293,19 +279,5 @@ describe("ghost stall watchdog (hung turns re-arm the mic)", () => {
     stopGhostWatchdog();
     await settle(20000);
     expect(triggerFollowupListenMock).not.toHaveBeenCalled();
-  });
-});
-
-describe("typing sessions keep the mic open", () => {
-  it("a ghost session or a typing session reopens the mic; neither one does not", async () => {
-    const { shouldRelisten } = await import("./ghostHotMic");
-    expect(shouldRelisten(true, false)).toBe(true);
-    expect(shouldRelisten(false, true)).toBe(true);
-    expect(shouldRelisten(false, false)).toBe(false);
-  });
-
-  it("outside the app there is no typing session", async () => {
-    const { isTypingMode } = await import("./ghostHotMic");
-    expect(await isTypingMode()).toBe(false);
   });
 });

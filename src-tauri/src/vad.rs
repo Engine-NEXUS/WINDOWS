@@ -7,7 +7,7 @@
 //!
 //! The model consumes 512-sample frames (32 ms @ 16 kHz) with LSTM state `h`/`c`; the capture
 //! loop delivers 1280-sample (80 ms) chunks, so leftover samples are carried between calls.
-//! Used only when `"vadSilero": true` in settings.json (default off); the RMS gate remains the
+//! Used by default unless `"vadSilero": false` in settings.json; the RMS gate remains the
 //! fallback whenever the model is missing or errors.
 
 use std::path::Path;
@@ -80,8 +80,10 @@ impl SileroVad {
     pub fn push(&mut self, samples: &[f32]) -> Result<f32, String> {
         self.carry.extend_from_slice(samples);
         let mut best: Option<f32> = None;
+        let mut frame = [0.0f32; FRAME];
         while self.carry.len() >= FRAME {
-            let frame: Vec<f32> = self.carry.drain(..FRAME).collect();
+            frame.copy_from_slice(&self.carry[..FRAME]);
+            self.carry.drain(..FRAME);
             let p = self.infer_frame(&frame)?;
             best = Some(best.map_or(p, |b| b.max(p)));
         }

@@ -47,7 +47,6 @@ export type Intent =
   | { action: "search_product"; query: string }
   | { action: "send_whatsapp_message"; contact: string; message: string }
   | { action: "need_more_info"; prompt: string }
-  | { action: "enter_ghostwriter"; contact?: string }
   | { action: "screen_click"; ordinal: number }
   | { action: "screen_read"; ordinal: number }
   | { action: "browser_tab"; index: number }

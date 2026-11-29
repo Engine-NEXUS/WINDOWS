@@ -277,14 +277,6 @@ pub fn dictation_active() -> bool {
     is_dictation_active()
 }
 
-/// The Ghostwriter room is open. The frontend keeps the microphone open between its turns while this is true, so what you
-/// say is written without waking NEXUS each time. Dictation into the window in front is NOT included: hands-free typing
-/// (`typing.rs`) runs its own microphone loop in Rust, and a second one from the frontend would fight it for the mic.
-#[tauri::command]
-pub fn typing_mode_active() -> bool {
-    crate::ghostwriter::is_active() && !crate::typing::active()
-}
-
 // ─── Counsel Mode (F1b) ─────────────────────────────────────────────
 // Armed by the ShareConcern opener ("i want to share something"): the
 // NEXT command turn runs through the counsel contract instead of normal
@@ -907,11 +899,8 @@ pub(crate) fn route_intent(intent: &ParsedIntent) -> Subsystem {
         // counsel contract — handled explicitly in process_transcript.
         ParsedIntent::ShareConcern { .. } => Subsystem::WorkerBackend,
 
-        // Ghostwriter room entry — handled explicitly in process_transcript
-        // (session start + sidebar card), tracked as a local request.
-        // Cursor-control Ghost Mode entry — same explicit handling
+        // Cursor-control Ghost Mode entry — handled explicitly in process_transcript
         // (ghost session + ring, no sidebar card).
-        ParsedIntent::EnterGhostwriter { .. } => Subsystem::LocalCommand,
         ParsedIntent::EnterGhostControl => Subsystem::LocalCommand,
         ParsedIntent::ExitGhostControl => Subsystem::LocalCommand,
         ParsedIntent::EnterHandMode
@@ -1425,7 +1414,6 @@ async fn process_transcript_inner<R: Runtime>(
     }
 
     let skip_validation = is_dictation_active()
-        || crate::ghostwriter::is_active()
         || crate::ghost::drill_running();
     // A stop-word during a ghost session must never be eaten by the ambient
     // gate (it parses as `Unknown`, i.e. no evidence): "halt"/"abort"/
@@ -1506,8 +1494,10 @@ async fn process_transcript_inner<R: Runtime>(
 
     // The same policy entry point also guards every compound step.
 
-    // ─── Active Dictation Stream ──────────────────────────────────────
-    if is_dictation_active() {
+    // ─── Active Dictation Stream (Ghost Mode only) ────────────────────
+    // Hands-free typing outside Ghost Mode records and types its own sentences (typing.rs), bound to one window. A
+    // turn that reaches the router during it is a command ("Nexus, stop typing"), never a second way to type.
+    if is_dictation_active() && crate::ghost::session_active() {
         let trimmed = transcript.trim();
         if crate::dictation::is_stop_phrase(trimmed) {
             set_dictation_active(false);
@@ -1533,7 +1523,7 @@ async fn process_transcript_inner<R: Runtime>(
             .await
             .map_err(|e| e.to_string())?;
         match outcome {
-            crate::dictation::Outcome::Refused(msg)=>speak_line(&app,msg,&request_id),
+            crate::dictation::Outcome::Refused{why,..}=>speak_line(&app,why,&request_id),
             crate::dictation::Outcome::Unconfirmed=>speak_line(&app,"Text was sent once, but I couldn't verify it in the intended field. Please check it before repeating, sir.".into(),&request_id),
             _=>{},
         }
@@ -1545,15 +1535,9 @@ async fn process_transcript_inner<R: Runtime>(
         });
     }
 
-    // ─── Ghostwriter room entry ─────────────────────────────────────
-    // Explicit entry bypasses everything else: start session + card + reply.
-    if let ParsedIntent::EnterGhostwriter { contact } = &intent {
-        return run_ghostwriter_enter(app, contact.clone()).await;
-    }
-
     // ─── Ghost cursor-control entry ───────────────────────────────────
     // "ghost mode" means the cursor, never dictation (that collision sent
-    // users into the Ghostwriter room). Enters the ghost session (ring +
+    // users into dictation). Enters the ghost session (ring +
     // Esc cancel armed) and narrates; no sidebar card - the ring IS
     // the UI. Tracked as a local request like the room entry.
     if matches!(&intent, ParsedIntent::EnterGhostControl) {
@@ -1802,7 +1786,10 @@ async fn process_transcript_inner<R: Runtime>(
             ParsedIntent::StartDictation => {
                 start_dictation_session(&app);
                 let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-                speak_line(&app, "Typing, sir. Say done when you have finished.".to_string(), &request_id);
+                // Hands-free typing says its own start line when it is ready to listen (typing.rs); this is Ghost Mode's.
+                if crate::ghost::session_active() {
+                    speak_line(&app, "Typing, sir. Say done when you have finished.".to_string(), &request_id);
+                }
                 clear_active_request(&request_id);
                 return Ok(ProcessResult {
                     request_id,
@@ -1891,15 +1878,6 @@ async fn process_transcript_inner<R: Runtime>(
             }
             _ => {}
         }
-    }
-
-    // ─── Ghostwriter session intercept ──────────────────────────────
-    // Mic-hot rule: while a session is live, EVERY transcript routes to the
-    // room (dictation or allowlisted commands) instead of the normal
-    // pipeline. No wake word needed between turns; a timed-out session
-    // resumes with its draft intact on re-entry.
-    if crate::ghostwriter::is_active() {
-        return run_ghostwriter_turn(app, transcript).await;
     }
 
     // A previous drill's stop must not leak into this fresh turn (the flag
@@ -4762,37 +4740,6 @@ pub(crate) async fn dispatch_to_mcp_pub<R: Runtime>(
     request_id: &str,
 ) -> Result<Option<String>, String> {
     dispatch_to_mcp(app, intent, transcript, request_id).await
-}
-
-/// Render the Ghostwriter sidebar card: target header + draft bubble +
-/// command hint. Same 400px overlay; blur + scrim already live.
-///
-/// Ghostwriter is a MODE, not a page: this never opens the sidebar. It only refreshes the card
-/// when the user already has the sidebar open. Returns whether a card was drawn.
-async fn show_ghostwriter_card<R: Runtime>(app: &AppHandle<R>) -> bool {
-    if app.get_webview_window("sidebar").is_none() {
-        return false;
-    }
-    let (contact, draft) = crate::ghostwriter::card_state()
-        .unwrap_or((None, String::new()));
-    let to_line = contact
-        .map(|c| format!("To: {c}"))
-        .unwrap_or_else(|| "To: — (say \"this is for …\")".to_string());
-    let body = if draft.trim().is_empty() {
-        "(blank page — speak, and I'll write)".to_string()
-    } else {
-        draft
-    };
-    let text = format!(
-        "✒️ Ghostwriter\n{to_line}\n\n> {body}\n\n—",
-    );
-    let _ = crate::commands::show_sidebar_with_content(
-        app.clone(),
-        "ghostwriter".to_string(),
-        text,
-    )
-    .await;
-    true
 }
 
 /// Click the Nth on-screen actionable (Windows UIA grounding).
@@ -9581,7 +9528,7 @@ async fn run_type_text<R: Runtime>(
             .map_err(|e| e.to_string())?;
 
         match outcome {
-            crate::dictation::Outcome::Refused(msg)=>speak_line(&app,msg,&request_id),
+            crate::dictation::Outcome::Refused{why,..}=>speak_line(&app,why,&request_id),
             crate::dictation::Outcome::Unconfirmed=>speak_line(&app,"Text was sent once, but I couldn't verify it in the intended field. Please check it before repeating, sir.".into(),&request_id),
             _=>{},
         }
@@ -9876,6 +9823,16 @@ pub(crate) fn announce<R: Runtime>(app: &AppHandle<R>, line: &str) {
     clear_active_request(&request_id);
 }
 
+/// The line that says hands-free typing is ready. Its request id tells the voice and the screen that the microphone
+/// opens right after it.
+pub(crate) fn announce_typing_start<R: Runtime>(app: &AppHandle<R>, line: &str) {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let request_id = format!("{}{}", crate::typing::START_REQUEST_PREFIX, NEXT.fetch_add(1, Ordering::SeqCst));
+    install_new_request_with_id(request_id.clone(), Subsystem::LocalCommand);
+    speak_line(app, line.to_string(), &request_id);
+    clear_active_request(&request_id);
+}
+
 /// Speak a short line (Result event channel the frontend already speaks).
 pub fn speak_line<R: Runtime>(app: &AppHandle<R>, text: String, request_id: &str) {
     // Console tracking: every spoken line is provable (truncated). The
@@ -10030,40 +9987,6 @@ async fn run_watch_screen_email<R: Runtime>(
     // 4. Trigger proactive sentinel check
     crate::google::sentinel::trigger_proactive_check(app.clone());
 
-    Ok(ProcessResult {
-        request_id,
-        subsystem: Subsystem::LocalCommand,
-        handled_locally: true,
-    })
-}
-
-/// Enter the Ghostwriter room: start session + card + spoken reply.
-async fn run_ghostwriter_enter<R: Runtime>(
-    app: AppHandle<R>,
-    contact: Option<String>,
-) -> Result<ProcessResult, String> {
-    let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-    let reply = crate::ghostwriter::enter(contact);
-    let _ = show_ghostwriter_card(&app).await;
-    speak_line(&app, reply, &request_id);
-    clear_active_request(&request_id);
-    // Quiet for a while = done: the room closes on its own with the page kept as it is.
-    let watch_app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        loop {
-            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-            // take_idle_finish first: is_active() would reap an expired room silently.
-            if crate::ghostwriter::take_idle_finish() {
-                let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-                speak_line(&watch_app, "Done, sir.".to_string(), &request_id);
-                clear_active_request(&request_id);
-                return;
-            }
-            if !crate::ghostwriter::is_active() {
-                return;
-            }
-        }
-    });
     Ok(ProcessResult {
         request_id,
         subsystem: Subsystem::LocalCommand,
@@ -10702,69 +10625,6 @@ async fn run_ghost_message<R: Runtime>(
     let outcome = fut.await;
     println!("[ACTION] ghost whatsapp contact='{contact}' msg_len={} → \"{}\"", message.len(), outcome);
     speak_line(&app, outcome, &request_id);
-    clear_active_request(&request_id);
-    Ok(ProcessResult {
-        request_id,
-        subsystem: Subsystem::LocalCommand,
-        handled_locally: true,
-    })
-}
-
-/// One in-session turn: dictate, command, send-ready, or exit.
-async fn run_ghostwriter_turn<R: Runtime>(
-    app: AppHandle<R>,
-    transcript: String,
-) -> Result<ProcessResult, String> {
-    let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-    match crate::ghostwriter::handle_turn(&transcript) {
-        crate::ghostwriter::TurnOutcome::Dictated(_) => {
-            // Never read the draft unasked ("read it back" exists for that). With no card on screen
-            // (Ghostwriter never opens a page by itself) one short word tells the user it was taken.
-            if !show_ghostwriter_card(&app).await {
-                speak_line(&app, "Noted, sir.".to_string(), &request_id);
-            }
-        }
-        crate::ghostwriter::TurnOutcome::Replied(reply) => {
-            let _ = show_ghostwriter_card(&app).await;
-            speak_line(&app, reply, &request_id);
-        }
-        crate::ghostwriter::TurnOutcome::SendReady { contact, message } => {
-            let intent = ParsedIntent::SendWhatsAppMessage { contact, message };
-            match dispatch_to_mcp(&app, &intent, &transcript, &request_id).await {
-                Ok(out) => {
-                    // Sent (or awaiting orb confirmation) — clear the ink,
-                    // stay in the room for the next dictation.
-                    {
-                        // Reset draft but keep the room + contact.
-                        crate::ghostwriter::enter(
-                            crate::ghostwriter::card_state().and_then(|(c, _)| c),
-                        );
-                        // enter() preserves the draft — clear it explicitly.
-                        // (clear_draft below is a tiny helper on the module.)
-                        crate::ghostwriter::clear_draft();
-                    }
-                    let _ = show_ghostwriter_card(&app).await;
-                    if let Some(msg) = out {
-                        speak_line(&app, msg, &request_id);
-                    }
-                }
-                Err(e) => {
-                    let _ = show_ghostwriter_card(&app).await;
-                    speak_line(
-                        &app,
-                        format!("Couldn't send, sir: {e}"),
-                        &request_id,
-                    );
-                }
-            }
-        }
-        crate::ghostwriter::TurnOutcome::Exited(reply) => {
-            if app.get_webview_window("sidebar").is_some() {
-                let _ = crate::commands::hide_sidebar(app.clone());
-            }
-            speak_line(&app, reply, &request_id);
-        }
-    }
     clear_active_request(&request_id);
     Ok(ProcessResult {
         request_id,

@@ -1697,15 +1697,28 @@ pub(crate) mod engine {
                     if crate::wake_cue::window_active_now() {
                         super::capture_vad_apply(false, false);
                     } else if super::barge_capture_over_tts() {
-                        // Barge capture while NEXUS still speaks (ducked): the VAD would call our own echo
-                        // speech forever. Only energy clearly above the expected echo counts as the owner.
-                        let duck_gain = if crate::tts::is_ducked() { 0.25 } else { 1.0 };
-                        let v = super::ECHO_GATE.lock().is_voice_chunk(
-                            rms,
-                            crate::speech_sync::reference_level_now(),
-                            duck_gain,
-                        );
-                        super::capture_vad_apply(v, v);
+                        // Prefer AEC3-cleaned audio + Silero VAD during TTS; fall back to EchoGate RMS ratio.
+                        let mut handled = false;
+                        if let Some(cleaned) = crate::barge_gate::aec_process_chunk(&chunk) {
+                            if let Some(p) = super::silero_chunk_prob(&cleaned) {
+                                let clean_rms = (cleaned.iter().map(|s| s * s).sum::<f32>()
+                                    / cleaned.len().max(1) as f32)
+                                    .sqrt();
+                                let (cont_voice, start_voice) =
+                                    super::chunk_voice_flags(clean_rms, Some(p));
+                                super::capture_vad_apply(cont_voice, start_voice);
+                                handled = true;
+                            }
+                        }
+                        if !handled {
+                            let duck_gain = if crate::tts::is_ducked() { 0.25 } else { 1.0 };
+                            let v = super::ECHO_GATE.lock().is_voice_chunk(
+                                rms,
+                                crate::speech_sync::reference_level_now(),
+                                duck_gain,
+                            );
+                            super::capture_vad_apply(v, v);
+                        }
                     } else if let Some(p) = super::silero_chunk_prob(&chunk) {
                         let (cont_voice, start_voice) = super::chunk_voice_flags(rms, Some(p));
                         super::capture_vad_apply(cont_voice, start_voice);
@@ -1852,7 +1865,10 @@ pub(crate) mod engine {
                 // the meeting/manual-pause gate below, so arming/disarming hand mode takes effect
                 // immediately rather than needing a fresh wake cycle.
                 let hand_muted = crate::hand::suppresses_voice();
+                // Hands-free typing records every sentence itself ("Nexus, done" included): a wake in between would
+                // start a second turn that fights it for the words.
                 let suppressed = hand_muted
+                    || crate::typing::active()
                     || meeting_state
                         .map(|s: &std::sync::Arc<crate::meeting_detect::MeetingState>| {
                             s.should_suppress_wake()
@@ -1959,7 +1975,19 @@ pub(crate) mod engine {
                             let chunk_rms =
                                 (sum_sq / chunk.len().max(1) as f32).sqrt();
                             let ref_level = crate::speech_sync::reference_level_now();
-                            let fired = super::ECHO_GATE.lock().update(chunk_rms, ref_level);
+                            // Prefer AEC3 + Silero VAD onset (2 chunks = 160 ms, no 800 ms warmup blind spot);
+                            // fall back to EchoGate RMS ratio whenever AEC render tap or Silero is inactive.
+                            let aec_onset = crate::barge_gate::aec_process_chunk(&chunk)
+                                .and_then(|cleaned| super::silero_chunk_prob(&cleaned))
+                                .map(|p| {
+                                    if p >= crate::vad::START_PROB && chunk_rms >= 0.008 {
+                                        super::BARGE_SUSTAINED_CHUNKS.fetch_add(1, Ordering::Relaxed) + 1 >= 2
+                                    } else {
+                                        super::BARGE_SUSTAINED_CHUNKS.store(0, Ordering::Relaxed);
+                                        false
+                                    }
+                                });
+                            let fired = aec_onset.unwrap_or_else(|| super::ECHO_GATE.lock().update(chunk_rms, ref_level));
                             if fired {
                                 let now_ms = std::time::SystemTime::now()
                                     .duration_since(std::time::UNIX_EPOCH)
@@ -1995,6 +2023,7 @@ pub(crate) mod engine {
                 super::BARGE_SUSTAINED_CHUNKS.store(0, Ordering::Relaxed);
                 super::BARGE_ATTEMPTED.store(false, Ordering::Relaxed);
                 super::ECHO_GATE.lock().reset();
+                crate::barge_gate::reset_aec();
 
                 // Post-TTS Mute Gate: drop audio chunks for 2000ms after TTS
                 // finishes to allow room acoustics, DAC output buffers, and
@@ -2587,6 +2616,7 @@ fn barge_capture_over_tts() -> bool {
 #[cfg(not(feature = "mock-wake"))]
 pub fn reset_barge_gate() {
     ECHO_GATE.lock().reset();
+    crate::barge_gate::reset_aec();
 }
 
 /// Barge-in attempt state (v4): sustained speech while TTS-muted may be the
@@ -4476,7 +4506,16 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                         (buffer, false)
                     }
                 };
+                // Hold-to-talk dictation: these words are typed, never routed as a command.
+                let dictation = session == HOLD_SESSION.load(std::sync::atomic::Ordering::SeqCst)
+                    && HOLD_TYPES.load(std::sync::atomic::Ordering::SeqCst);
                 if buffer.is_empty() {
+                    if dictation {
+                        audit.finish(Outcome::EmptyBuffer);
+                        crate::typing::held_nothing(&app_for_stt);
+                        let _ = app_for_stt.emit("orb:hold_end", ());
+                        continue;
+                    }
                     if crate::directed::last_turn_origin() == crate::directed::Origin::Barge {
                         audit.finish(Outcome::EmptyBuffer);
                         stats.endpoint = "empty_buffer";
@@ -4501,6 +4540,12 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                 // brain, e.g. a phantom "Architect" window). "" flows into
                 // the normal retry prompt, never into an action.
                 if is_phantom_capture(&buffer) {
+                    if dictation {
+                        audit.finish(Outcome::Phantom);
+                        crate::typing::held_nothing(&app_for_stt);
+                        let _ = app_for_stt.emit("orb:hold_end", ());
+                        continue;
+                    }
                     if crate::directed::last_turn_origin() == crate::directed::Origin::Barge {
                         audit.finish(Outcome::Phantom);
                         stats.filter = "phantom";
@@ -4546,8 +4591,6 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                 // bare state events directly, and the transcript flow
                 // re-syncs everything on arrival ( ack → loading → result).
                 // (typed words have no "thinking" orb: nothing would come back to close it)
-                let dictation = session == HOLD_SESSION.load(std::sync::atomic::Ordering::SeqCst)
-                    && HOLD_TYPES.load(std::sync::atomic::Ordering::SeqCst);
                 let stream_sentence = crate::typing::owns(session);
                 if !dictation && !stream_sentence {
                     crate::commands::emit_logged(&app_for_stt,
@@ -4583,6 +4626,15 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                     || (crate::commands::read_speaker_verification(&app_for_stt)
                         && ownership != crate::voice_profile::TurnOwnership::Verified)
                 {
+                    if dictation || stream_sentence {
+                        tracing::info!("[TYPE] not the owner's voice (score {:.3}), not transcribed", owner_score);
+                        audit.finish(Outcome::OwnerHold);
+                        if dictation {
+                            crate::typing::held_refused_voice(&app_for_stt);
+                            let _ = app_for_stt.emit("orb:hold_end", ());
+                        }
+                        continue;
+                    }
                     if crate::directed::last_turn_origin() == crate::directed::Origin::Barge {
                         tracing::info!(
                             "stt-capture: non-owner barge audio (score {:.3}) — ambient drop, no transcription",
@@ -4624,31 +4676,33 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                     continue;
                 }
 
-                // Hold-to-talk dictation: the words are typed, never routed as a command. It shares everything above
-                // (phantom guard, owner check) and the same speech-to-text choice.
+                // Both typing paths share everything above (phantom guard, owner check). Their words go through the
+                // dictation filter, never the command filter.
                 if stream_sentence {
                     rt.block_on(async {
                         audit.stage("transcribing");
                         let client = crate::stt::shared_client();
                         crate::stt::reset_turn_markers();
-                        let vocabulary = Some(crate::stt_groq::decoder_bias_prompt(bias_choice));
-                        let transcript = crate::stt::transcribe_samples(&samples, &client, Some(&app_for_stt), vocabulary).await;
+                        stats.decoder_bias = "neutral";
+                        let heard = crate::stt::transcribe_dictation(&samples, &client, Some(&app_for_stt)).await;
                         stats.stt_path = crate::stt::last_stt_path_str();
-                        // the stream may have been ended while the cloud call was in flight: then nothing is typed
-                        if !crate::typing::owns(session) {
-                            stats.filter = "stale_session";
-                            audit.finish(Outcome::Stale);
-                        } else {
-                            match transcript {
-                                Ok(text) => {
-                                    audit.finish(if text.trim().is_empty() { Outcome::EmptyTranscript } else { Outcome::Delivered });
-                                    crate::typing::sentence(&app_for_stt, &text);
-                                }
-                                Err(e) => {
-                                    tracing::warn!("[TYPE] speech-to-text failed: {e}");
-                                    stats.filter = "stt_error";
-                                    audit.finish(Outcome::SttError);
-                                    crate::typing::end(&app_for_stt, "speech-to-text failed");
+                        match heard {
+                            // typing ended while the cloud call was in flight: the words are kept, not typed
+                            Ok(heard) if !crate::typing::owns(session) => {
+                                stats.filter = "stale_session";
+                                audit.finish(Outcome::Stale);
+                                crate::typing::keep(&app_for_stt, &heard.text);
+                            }
+                            Ok(heard) => {
+                                audit.finish(if heard.text.trim().is_empty() { Outcome::EmptyTranscript } else { Outcome::Delivered });
+                                crate::typing::sentence(&app_for_stt, heard);
+                            }
+                            Err(e) => {
+                                tracing::warn!("[TYPE] speech-to-text failed: {e}");
+                                stats.filter = "stt_error";
+                                audit.finish(Outcome::SttError);
+                                if crate::typing::owns(session) {
+                                    crate::typing::stream_stt_failed(&app_for_stt);
                                 }
                             }
                         }
@@ -4663,23 +4717,27 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                         audit.stage("transcribing");
                         let client = crate::stt::shared_client();
                         crate::stt::reset_turn_markers();
-                        let vocabulary = Some(crate::stt_groq::decoder_bias_prompt(bias_choice));
-                        let transcript = crate::stt::transcribe_samples(&samples, &client, Some(&app_for_stt), vocabulary).await;
+                        stats.decoder_bias = "neutral";
+                        let heard = crate::stt::transcribe_dictation(&samples, &client, Some(&app_for_stt)).await;
                         stats.stt_path = crate::stt::last_stt_path_str();
-                        // a cancel (Ctrl+Space) while the cloud call was in flight types nothing
-                        if is_stale_session(session, CAPTURE_SESSION_ID.load(std::sync::atomic::Ordering::SeqCst)) {
-                            stats.filter = "stale_session";
-                            audit.finish(Outcome::Stale);
-                        } else {
-                            match transcript {
-                                Ok(text) => {
-                                    audit.finish(if text.trim().is_empty() { Outcome::EmptyTranscript } else { Outcome::Delivered });
-                                    crate::typing::deliver_held(&app_for_stt, &text, released);
-                                }
-                                Err(e) => {
-                                    tracing::warn!("[TYPE] speech-to-text failed: {e}");
-                                    stats.filter = "stt_error";
-                                    audit.finish(Outcome::SttError);
+                        // a newer recording or a cancel while the cloud call was in flight types nothing
+                        let stale = is_stale_session(session, CAPTURE_SESSION_ID.load(std::sync::atomic::Ordering::SeqCst));
+                        match heard {
+                            Ok(heard) if stale => {
+                                stats.filter = "stale_session";
+                                audit.finish(Outcome::Stale);
+                                crate::typing::keep(&app_for_stt, &heard.text);
+                            }
+                            Ok(heard) => {
+                                audit.finish(if heard.text.trim().is_empty() { Outcome::EmptyTranscript } else { Outcome::Delivered });
+                                crate::typing::deliver_held(&app_for_stt, heard, released);
+                            }
+                            Err(e) => {
+                                tracing::warn!("[TYPE] speech-to-text failed: {e}");
+                                stats.filter = "stt_error";
+                                audit.finish(Outcome::SttError);
+                                if !stale {
+                                    crate::typing::held_failed(&app_for_stt);
                                 }
                             }
                         }

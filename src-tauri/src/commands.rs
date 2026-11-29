@@ -1632,6 +1632,12 @@ pub fn test_wake_orb<R: Runtime>(app: tauri::AppHandle<R>) -> Result<(), String>
     Ok(())
 }
 
+/// IPC: Report whether this build and machine have owner-laptop-only capabilities.
+#[tauri::command]
+pub fn get_laptop_capabilities() -> crate::laptop_gate::LaptopCapabilities {
+    crate::laptop_gate::capabilities()
+}
+
 /// Serialized settings returned by `get_settings` and accepted by `save_settings`.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2144,6 +2150,9 @@ pub struct NexusSettings {
     /// Default: true. When false, falls back to the legacy v4 wake-word barge path.
     #[serde(default = "default_true")]
     pub barge_in_no_wake: bool,
+    /// Wake/hold/cancel NEXUS with the laptop's dedicated Copilot button (owner laptop only).
+    #[serde(default = "default_true")]
+    pub copilot_wake_enabled: bool,
     /// Extra unknown settings preserved across saves so frontend/plugins never get wiped.
     #[serde(flatten)]
     pub extra: std::collections::HashMap<String, serde_json::Value>,
@@ -2508,7 +2517,7 @@ impl Default for NexusSettings {
             memcore_profile: default_memcore(),
             memcore_account_seed: default_memcore(),
             memcore_routines: default_memcore(),
-            flows_live: false,
+            flows_live: true,
             flows_and_split: true,
             flows_cloud_chooser: false,
             memcore_review: false,
@@ -2553,6 +2562,7 @@ impl Default for NexusSettings {
             continuation_window_secs: default_continuation_window_secs(),
             follow_up_window_secs: DEFAULT_FOLLOW_UP_WINDOW_SECS,
             barge_in_no_wake: true,
+            copilot_wake_enabled: true,
             extra: std::collections::HashMap::new(),
         }
     }
@@ -2754,6 +2764,8 @@ fn save_settings_with_voice_intent<R: Runtime>(
     crate::wakeword_oww::apply_wake_sensitivity(&settings.wake_sensitivity);
     crate::wakeword_oww::apply_wake_dsp(&settings.wake_dsp_profile);
     crate::wakeword_oww::BARGE_IN_NO_WAKE.store(settings.barge_in_no_wake, std::sync::atomic::Ordering::Relaxed);
+    #[cfg(not(target_os = "linux"))]
+    crate::hotkey::set_copilot_wake_enabled(settings.copilot_wake_enabled);
 
     // Also save server config separately — but NEVER overwrite an existing
     // identity (user_id / device_id) with empty values. This prevents
@@ -3139,28 +3151,29 @@ pub fn read_verify_wake<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
 }
 
 /// Read the vadSilero flag from settings.json (non-IPC helper for wakeword_oww.rs).
-/// Neural (Silero v4) voice gate for the STT capture loop. Defaults to FALSE — the RMS gate is
-/// the proven path; flip to true only after the evaluation in docs/research/jarvis-landscape/07.
+/// Neural (Silero v4) voice gate for the STT capture loop. Defaults to TRUE (RMS gate remains
+/// automatic fallback if the model is missing or errors; set `"vadSilero": false` to disable).
 pub fn read_vad_silero<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
-    let Ok(dir) = app.path().app_data_dir() else { return false; };
-    let Ok(content) = std::fs::read_to_string(dir.join("settings.json")) else { return false; };
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else { return false; };
+    let Ok(dir) = app.path().app_data_dir() else { return true; };
+    let Ok(content) = std::fs::read_to_string(dir.join("settings.json")) else { return true; };
+    let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else { return true; };
     json.get("vadSilero")
         .or_else(|| json.get("vad_silero"))
         .and_then(|v| v.as_bool())
-        .unwrap_or(false)
+        .unwrap_or(true)
 }
 
 /// Read the smartTurn flag from settings.json (non-IPC helper for wakeword_oww.rs).
-/// Smart Turn v3.2 end-of-turn model for the STT capture loop. Defaults to FALSE (unproven).
+/// Smart Turn v3.2 end-of-turn model for the STT capture loop. Defaults to TRUE (silence rule
+/// remains automatic fallback if the model is missing or errors; set `"smartTurn": false` to disable).
 pub fn read_smart_turn<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
-    let Ok(dir) = app.path().app_data_dir() else { return false; };
-    let Ok(content) = std::fs::read_to_string(dir.join("settings.json")) else { return false; };
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else { return false; };
+    let Ok(dir) = app.path().app_data_dir() else { return true; };
+    let Ok(content) = std::fs::read_to_string(dir.join("settings.json")) else { return true; };
+    let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else { return true; };
     json.get("smartTurn")
         .or_else(|| json.get("smart_turn"))
         .and_then(|v| v.as_bool())
-        .unwrap_or(false)
+        .unwrap_or(true)
 }
 
 /// Read turnEagerness ("low" | "medium" | "high") from settings.json. Unknown -> "medium".

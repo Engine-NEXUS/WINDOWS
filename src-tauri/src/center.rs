@@ -531,8 +531,7 @@ pub fn center_id_for(intent: &ParsedIntent) -> CenterId {
 
         ParsedIntent::Search { .. } => CenterId::Knowledge,
 
-        ParsedIntent::EnterGhostwriter { .. }
-        | ParsedIntent::StartDictation
+        ParsedIntent::StartDictation
         | ParsedIntent::StopDictation => CenterId::Dictation,
 
         ParsedIntent::EnterHandMode

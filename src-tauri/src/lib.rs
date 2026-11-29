@@ -101,6 +101,7 @@ mod nlu_client;
 mod nlu_local;
 mod admin_config;
 mod admin_privilege;
+pub(crate) mod laptop_gate;
 mod device_activity;
 mod activity_sites;
 #[cfg(feature = "admin-brain")]
@@ -158,7 +159,6 @@ pub(crate) mod auth_vault;
 pub(crate) mod identity_state;
 pub(crate) mod worker_auth;
 pub(crate) mod boot;
-pub(crate) mod ghostwriter;
 pub(crate) mod app_dirs;
 
 #[cfg(target_os = "macos")]
@@ -1386,9 +1386,12 @@ pub fn run() {
             hand::hand_stop,
             hand::hand_status,
             orchestrator::dictation_active,
-            orchestrator::typing_mode_active,
+            typing::typing_kept_copy,
+            typing::typing_kept_type,
+            typing::typing_kept_dismiss,
             commands::set_orb_capsule_style,
             commands::test_wake_orb,
+            commands::get_laptop_capabilities,
             commands::preview_wake_sound,
             commands::get_settings,
             commands::voice_lock_enabled,

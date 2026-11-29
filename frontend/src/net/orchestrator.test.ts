@@ -65,19 +65,6 @@ describe("finishSpokenResult (result → done → idle handshake)", () => {
     await new Promise((r) => setTimeout(r, 25));
   });
 
-  it("a typing session reopens the mic after NEXUS's own line instead of hiding the orb", async () => {
-    invokeMock.mockImplementation(async (cmd: string) => (cmd === "typing_mode_active" ? true : false));
-    expect(finishSpokenResult("req-1")).toBe(true);
-    await vi.advanceTimersByTimeAsync(150);
-    // The dynamic imports in the chain are real async work: let them run on the real clock, then restore the fake one.
-    vi.useRealTimers();
-    await new Promise((r) => setTimeout(r, 300));
-    vi.useFakeTimers();
-    const asked = invokeMock.mock.calls.map((c) => c[0]);
-    expect(asked).toContain("typing_mode_active");
-    expect(asked, "the relisten path was taken (it checks for a meeting first)").toContain("meeting_active");
-  });
-
   it("current turn resets the orb to idle and signals done", async () => {
     expect(finishSpokenResult("req-1")).toBe(true);
     expect(getCurrentRequestId()).toBeNull();
@@ -109,6 +96,21 @@ describe("finishSpokenResult (result → done → idle handshake)", () => {
     expect(finishSpokenResult("req-1")).toBe(false);
     await vi.advanceTimersByTimeAsync(2000);
     expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("the typing start line leaves the orb listening: no reset, no hide under the microphone", async () => {
+    __testSetCurrentRequestId("typing_start_1");
+    expect(finishSpokenResult("typing_start_1", { spokenText: "Ghostwriter on, sir." })).toBe(true);
+    expect(useAssistant.getState().state).toBe("listening");
+    // Rust opens the microphone and marks the key held; a late reset or hide would clear both.
+    useAssistant.getState().setKeyHeld(true);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(useAssistant.getState().state).toBe("listening");
+    expect(useAssistant.getState().visible).toBe(true);
+    expect(useAssistant.getState().keyHeld).toBe(true);
+    expect(invokeMock).toHaveBeenCalledWith("orchestrator_done", { requestId: "typing_start_1" });
+    expect(invokeMock).not.toHaveBeenCalledWith("start_stt_capture");
+    useAssistant.getState().setKeyHeld(false);
   });
 
   it("ghost turns reopen at the 250ms Phase-4 beat (not 550ms)", async () => {

@@ -756,19 +756,6 @@ export async function processTranscript(
     // Ghost turns re-listen quietly, up to GHOST_SILENT_CAP consecutive
     // empties, then park with ONE nag.
     const ghostOn = useAssistant.getState().ghostActive;
-    // Typing session (dictation / Ghostwriter): silence must not nag and must not park the mic. Re-listen quietly; the
-    // session ends by itself (Rust: "done" after a quiet spell) and the next empty capture then takes the normal path.
-    if (!ghostOn) {
-      const { isTypingMode } = await import("../net/ghostHotMic");
-      if (await isTypingMode()) {
-        console.log("[NEXUS] typing session: silent capture — re-listening quietly");
-        // turn-end:keep-raw reset FIRST so the relisten is not read as a second-press cancel
-        useAssistant.getState().reset();
-        const { triggerFollowupListen } = await import("../stage/orbRuntime");
-        triggerFollowupListen(true);
-        return;
-      }
-    }
     if (ghostOn) {
       const { recordSilentMiss, resetSilentMisses, GHOST_SILENT_CAP } =
         await import("../net/ghostHotMic");
@@ -1116,7 +1103,7 @@ export async function processTranscript(
     return;
   }
 
-  // 4. Orchestrator-routed intent (MCP, GitHub, Analyse, Ghostwriter, Screen, or general query).
+  // 4. Orchestrator-routed intent (MCP, GitHub, Analyse, Screen, or general query).
   try {
     const isLongFinal = isLong || isLongRunningSubsystemIntent(intent);
     console.log("[NEXUS] processTranscript: intent=", intent.action, "isLongRunning=", isLongFinal, "transcript=", corrected);
@@ -1152,14 +1139,8 @@ export async function processTranscript(
       // ambient drops, unrecognised phrases and queued commands. Ghost turns
       // are owned by the hot-mic loop: close one that no event closed, right
       // now, and re-arm the mic (it used to wait ~28 s for the stall watchdog).
-      const { closeHandledLocallyTurn, isTypingMode } = await import("../net/ghostHotMic");
+      const { closeHandledLocallyTurn } = await import("../net/ghostHotMic");
       if (await closeHandledLocallyTurn()) return;
-      // A typing session ("type for me", the Ghostwriter room) keeps the mic open for the next sentence; when this
-      // turn was "done" the session is already closed and this is false.
-      if (!useAssistant.getState().ghostActive && (await isTypingMode())) {
-        await endTurn();
-        return;
-      }
       // Non-ghost: if nothing moved the orb within 8 s it is parked in
       // `thinking` forever; close the turn (long-running work shows the
       // loading indicator, which also exempts it).
@@ -1436,7 +1417,7 @@ export async function finishCapture(): Promise<void> {
     return;
   }
 
-  // 4. Orchestrator-routed intent (MCP, GitHub, Analyse, Ghostwriter, Screen, or general query).
+  // 4. Orchestrator-routed intent (MCP, GitHub, Analyse, Screen, or general query).
   //    The orchestrator (Rust) owns the full lifecycle:
   //      - Parses intent (deterministic, <1ms)
   //      - Routes to the correct subsystem (LocalCommand, WorkerBackend, Architect, GitHub, Mcp)
@@ -1792,7 +1773,7 @@ async function _finishCaptureFromVadInner(
     return;
   }
 
-  // 4. Orchestrator-routed intent (MCP, GitHub, Analyse, Ghostwriter, Screen, or general query).
+  // 4. Orchestrator-routed intent (MCP, GitHub, Analyse, Screen, or general query).
   try {
     // isLong was already determined above (before intent parsing).
     // If it's long-running, we already gave the instant ack and handled
