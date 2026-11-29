@@ -13,3 +13,6 @@ Installing NEXUS already connects the coding agents it finds (`agent_autohook.rs
 - `tsc` shows no error in the changed file (two existing errors about a missing `@mediapipe/tasks-vision` package in this container).
 - The Tauri crate was NOT compiled here (Windows-only dependencies); the Rust edits to `agent_autohook.rs` and `lib.rs` need `cargo check` on the laptop.
 - Not run live: Claude Code, Antigravity and OpenCode on a real Windows install.
+
+## Per-icon hover on the Agent Island
+Each logo on the island now describes its own agent when hovered (state, current tool, folder, elapsed time, waiting permission requests; one line per session), and the expanded island opens on the agent whose icon the cursor was on last, so each icon leads to its own status and its own Approvals. Pure helpers `chipSummary` and `sessionKeyFor` in `agentIslandModel.ts` (2 new tests; 58 agent-island tests pass). Checked in the dev preview with two agents: hovering Claude Code opens on Claude Code, hovering Antigravity opens on Antigravity. Not checked on the real island (its hover comes from Rust over a click-through window).

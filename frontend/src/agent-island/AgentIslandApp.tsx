@@ -25,6 +25,8 @@ import {
   type SessionView,
   type Snapshot,
   type Tab,
+  chipSummary,
+  sessionKeyFor,
 } from "./agentIslandModel";
 
 /** The Agent Island. Rust owns the window (a fixed, panel-sized, transparent window that ignores the mouse outside the
@@ -90,6 +92,8 @@ export function Island(p: {
   const logos = pillLogos(snap).length;
   const finished = finishedText(snap) !== null;
   const [keepPanel, setKeepPanel] = useState(mode === "expanded");
+  // the icon the cursor was on last: the full island opens on that agent, so each icon leads to its own status
+  const [hovered, setHovered] = useState<string | null>(null);
 
   // sizes go in through CSS custom properties (the CSSOM is allowed under the window's CSP; the transition does the rest)
   useLayoutEffect(() => {
@@ -106,29 +110,32 @@ export function Island(p: {
       setKeepPanel(true);
       return;
     }
-    const id = window.setTimeout(() => setKeepPanel(false), PANEL_LINGER_MS);
+    const id = window.setTimeout(() => {
+      setKeepPanel(false);
+      setHovered(null);
+    }, PANEL_LINGER_MS);
     return () => window.clearTimeout(id);
   }, [mode]);
 
   return (
     <div className={`ai-island ai-island--${mode}${hot && mode === "collapsed" ? " ai-island--hot" : ""}`} ref={ref} {...host}>
       <div className="ai-layer ai-layer--pill" aria-hidden={mode === "expanded"}>
-        <Pill snap={snap} />
+        <Pill snap={snap} onHover={setHovered} />
       </div>
       <div className="ai-layer ai-layer--panel" aria-hidden={mode === "collapsed"}>
-        {keepPanel && <Panel snap={snap} tab={tab} setTab={setTab} now={now} decide={decide} />}
+        {keepPanel && <Panel snap={snap} tab={tab} setTab={setTab} now={now} decide={decide} startKey={sessionKeyFor(snap, hovered)} />}
       </div>
     </div>
   );
 }
 
-export function Pill({ snap }: { snap: Snapshot }) {
+export function Pill({ snap, onHover }: { snap: Snapshot; onHover?: (agent: string) => void }) {
   const logos = useMemo(() => pillLogos(snap), [snap]);
   const finished = useMemo(() => finishedText(snap), [snap]);
   return (
     <div className="ai-pill" role="status" aria-label={finished ?? `${logos.length} agent${logos.length === 1 ? "" : "s"} running`}>
       {logos.map((l) => (
-        <div key={l.agent} className={`ai-chip ai-chip--${l.state}`} title={`${l.label}: ${stateWord(l.state, null)}`}>
+        <div key={l.agent} className={`ai-chip ai-chip--${l.state}`} title={chipSummary(snap, l.agent, Date.now())} onMouseEnter={() => onHover?.(l.agent)}>
           <AgentLogo agent={l.agent} label={l.label} className="" />
           {l.count > 1 && <span className="ai-count">{l.count}</span>}
           {l.state === "done" && (
@@ -167,8 +174,8 @@ function Icon({ d, size = 16 }: { d: string; size?: number }) {
   );
 }
 
-export function Panel(p: { snap: Snapshot; tab: Tab; setTab: (t: Tab) => void; now: number; decide: (id: number, d: string) => void }) {
-  const { snap, tab, setTab, now, decide } = p;
+export function Panel(p: { snap: Snapshot; tab: Tab; setTab: (t: Tab) => void; now: number; decide: (id: number, d: string) => void; startKey?: string | null }) {
+  const { snap, tab, setTab, now, decide, startKey = null } = p;
   const waiting = snap.approvals.length;
   return (
     <div className="ai-panel">
@@ -185,14 +192,14 @@ export function Panel(p: { snap: Snapshot; tab: Tab; setTab: (t: Tab) => void; n
         <span className="ai-title">{snap.running === 1 ? "1 agent running" : `${snap.running} agents running`}</span>
       </div>
       <div className="ai-body">
-        {tab === "tracking" ? <Tracking snap={snap} now={now} /> : <Approvals approvals={snap.approvals} now={now} decide={decide} />}
+        {tab === "tracking" ? <Tracking snap={snap} now={now} startKey={startKey} /> : <Approvals approvals={snap.approvals} now={now} decide={decide} />}
       </div>
     </div>
   );
 }
 
-function Tracking({ snap, now }: { snap: Snapshot; now: number }) {
-  const [picked, setPicked] = useState<string | null>(null);
+function Tracking({ snap, now, startKey = null }: { snap: Snapshot; now: number; startKey?: string | null }) {
+  const [picked, setPicked] = useState<string | null>(startKey);
   const s = focusSession(snap, picked);
   if (!s) return <p className="ai-empty">No agent is running.</p>;
   return (
