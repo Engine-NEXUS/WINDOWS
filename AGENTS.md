@@ -2,7 +2,7 @@
 
 ## Hand Mode alignment, first phases (2026-11-30)
 
-Precise pointer by default (gain 1.0 slow, no lead; `handClassicPointer` restores the old feel), capture-time clock, tilted palm no longer switches tabs, snapped clicks keep the cursor, click safety judged at the click point, `SendInput` across all monitors, mode ends when the camera stops. Bench `scripts/hand-bench`: much better jitter and small targets; worse for a click made with no pause and about 36 ms more lag. Tests and 6 mutations pass; **not run in the app**. Open: hover-disarm gesture (owner choice), visible snap, live trial. Record: `docs/changes/210-hand-mode-pointer-alignment-first-phases.md`.
+Precise pointer by default (gain 1.0 slow, no lead; `handClassicPointer` restores the old feel), capture-time clock, tilted palm no longer switches tabs, snapped clicks keep the cursor, click safety judged at the click point, `SendInput` across all monitors, mode ends when the camera stops. Bench `scripts/hand-bench`: much better jitter and small targets; worse for a click made with no pause and about 36 ms more lag. Tests and 6 mutations pass; **not run in the app**. Open: hover-disarm gesture (owner choice), visible snap, live trial. Record: `docs/changes/210-hand-mode-pointer-alignment-first-phases.md`. 2026-12-01: rebuilt, isolated checks passed, installed on the owner machine (backup `D:/nexus-backup-20261201`); full research/plan/implementation record `docs/research/hand-mode/05-alignment-research-plan-and-implementation.md`.
 
 ## In-app test of 202-204; Save deleted API keys (2026-11-26)
 

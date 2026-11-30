@@ -45,3 +45,9 @@ Rust library 3,749 passed, 1 failed, 48 skipped: the failure was `stt_groq::test
 - Showing the snap target before the click, and snapping in preview mode.
 - Global Esc capture, gesture defaults, a classifier for poses.
 - Live trial (plan phase A5): tapping page, real hand, dim light, second monitor, 125/150 % scaling.
+
+## Rebuild and smoke test (2026-12-01)
+
+Built from commit `27ab62f` plus the other session's uncommitted speech-pill edits. Isolated debug copy on a hidden desktop: `scripts/test-isolated-app.mjs` 33/33. Same copy with Chromium's fake camera: Hand Mode started and stopped twice (model loaded, GPU delegate, frames reached Rust, pointer never armed), the new setting survived a full Save, and stopping the camera track ended the mode. Release build (`custom-protocol,admin-brain`) into `D:/nexus-screen-target/release`, **not launched**: it has the same identity as the running app. Frontend 1,320/1,320; `AlertsPage.test.tsx` fails between 00:00 and 01:00 local time (it expects "Today" for an alert one hour old). Rust tests not repeated (no Rust change since the run above). Still no real camera or hand.
+
+Installed on the owner machine the same day; full record: [research 05](../research/hand-mode/05-alignment-research-plan-and-implementation.md).
