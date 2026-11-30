@@ -2517,7 +2517,7 @@ impl Default for NexusSettings {
             memcore_profile: default_memcore(),
             memcore_account_seed: default_memcore(),
             memcore_routines: default_memcore(),
-            flows_live: true,
+            flows_live: false,
             flows_and_split: true,
             flows_cloud_chooser: false,
             memcore_review: false,
@@ -4850,5 +4850,20 @@ mod pending_event_detail_tests {
         let mut p: Option<PendingSidebar> = None;
         attach_backdrop(&mut p, Some("data:image/png;base64,x".into()));
         assert!(p.is_none());
+    }
+}
+
+#[cfg(test)]
+mod flows_default_tests {
+    /// A new settings file, a file without the key, the run-time read and the Command Hub must all say "off".
+    #[test]
+    fn live_flows_are_off_until_the_owner_switches_them_on() {
+        assert!(!super::NexusSettings::default().flows_live);
+        assert!(include_str!("flows/live.rs").contains(r#"flag(app, "flowsLive", false)"#));
+        let hub = include_str!("../../frontend/src/settings-sidebar/hub/featureRegistry.ts");
+        let row = hub.lines().find(|l| l.contains(r#"key: "flowsLive""#)).expect("the Features row");
+        assert!(row.contains("def: false"), "{row}");
+        let src = include_str!("commands.rs");
+        assert!(src.contains("    #[serde(default)]\n    pub flows_live: bool,") || src.contains("    #[serde(default)]\r\n    pub flows_live: bool,"), "a missing key reads as off");
     }
 }
