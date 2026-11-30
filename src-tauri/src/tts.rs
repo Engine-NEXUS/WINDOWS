@@ -409,11 +409,11 @@ impl TtsState {
     }
 }
 
-/// Unload the local engine globally (called by the network monitor after 10 min of stable network).
-pub async fn unload_local_global() {
-    if let Some(engine) = GLOBAL_KOKORO_ENGINE.get() {
-        crate::tts_kokoro::unload(engine).await;
-    }
+/// Free the local engine if the unload policy still says so once the engine is held (called by the network
+/// monitor). True when it was freed.
+pub async fn unload_local_if_due() -> bool {
+    let Some(engine) = GLOBAL_KOKORO_ENGINE.get() else { return false };
+    crate::tts_kokoro::unload_if(engine, crate::tts_network::should_unload_local, crate::tts_network::mark_local_freed).await
 }
 
 /// Handle to the shared local engine (swap worker / startup sync).
@@ -426,9 +426,14 @@ async fn synthesize_local(text: &str) -> Result<(Vec<f32>, u32, CaptionTrack), S
     let engine = GLOBAL_KOKORO_ENGINE
         .get()
         .ok_or_else(|| "local TTS engine unavailable".to_string())?;
-    crate::tts_kokoro::ensure_loaded(engine).await?;
-    crate::tts_network::mark_local_loaded();
-    let (samples, sr) = crate::tts_kokoro::synthesize(engine, text, 1.0).await?;
+    // busy from here: the monitor must not free the engine under this line
+    crate::tts_network::mark_local_used();
+    let (samples, sr) = crate::tts_kokoro::retry_if_unloaded(|| async move {
+        crate::tts_kokoro::ensure_loaded(engine).await?;
+        crate::tts_network::mark_local_loaded();
+        crate::tts_kokoro::synthesize(engine, text, 1.0).await
+    })
+    .await?;
     let total_ms = samples.len() as u64 * 1000 / (sr as u64).max(1);
     let words = estimate_words(text, total_ms);
     let envelope = compute_envelope(&samples, sr, ENVELOPE_FRAME_MS);

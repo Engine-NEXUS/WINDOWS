@@ -457,7 +457,7 @@ pub async fn set_voice(engine: &KokoroEngine, voice_pack: &Path, voice_name: &st
     let pack = parse_voice_pack(&bytes)?;
     let voice = voice_name.to_string();
     let mut guard = engine.lock().await;
-    let l = guard.as_mut().ok_or_else(|| "kokoro: engine not loaded".to_string())?;
+    let l = guard.as_mut().ok_or_else(|| NOT_LOADED.to_string())?;
     let british = is_british_voice(&voice);
     if british != l.british {
         l.g2p = build_g2p(british);
@@ -500,9 +500,35 @@ pub async fn ensure_loaded(engine: &KokoroEngine) -> Result<(), String> {
     }
 }
 
-/// Free the model (RAM) — reloaded lazily on the next offline utterance.
-pub async fn unload(engine: &KokoroEngine) {
-    *engine.lock().await = None;
+/// What `synthesize` says when the model was freed between loading and speaking.
+pub(crate) const NOT_LOADED: &str = "kokoro: engine not loaded";
+
+/// Free the model (RAM), but only if `still_due` agrees while the engine is held: a line that started in the
+/// meantime keeps it. `freed` runs before anyone else can take the engine. Reloaded lazily when next needed.
+pub async fn unload_if<T>(
+    slot: &tokio::sync::Mutex<Option<T>>,
+    still_due: impl FnOnce() -> bool,
+    freed: impl FnOnce(),
+) -> bool {
+    let mut guard = slot.lock().await;
+    if guard.is_none() || !still_due() {
+        return false;
+    }
+    *guard = None;
+    freed();
+    true
+}
+
+/// Run `attempt` (load, then speak) and once more if the model was freed in between. Same voice both times.
+pub(crate) async fn retry_if_unloaded<T, F, Fut>(mut attempt: F) -> Result<T, String>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, String>>,
+{
+    match attempt().await {
+        Err(e) if e == NOT_LOADED => attempt().await,
+        other => other,
+    }
 }
 
 pub async fn is_loaded(engine: &KokoroEngine) -> bool {
@@ -542,7 +568,7 @@ pub async fn synthesize(engine: &KokoroEngine, text: &str, speed: f32) -> Result
     let eng = engine.clone();
     tokio::task::spawn_blocking(move || -> Result<(Vec<f32>, u32), String> {
         let mut guard = eng.blocking_lock();
-        let l = guard.as_mut().ok_or_else(|| "kokoro: engine not loaded".to_string())?;
+        let l = guard.as_mut().ok_or_else(|| NOT_LOADED.to_string())?;
         let phonemes = phonemize(&l.g2p, &text)?;
         let mut audio: Vec<f32> = Vec::new();
         for chunk in chunk_for_synthesis(&phonemes, LIVE_CHUNK_CHARS) {
@@ -860,7 +886,7 @@ mod tests {
         }
         show("5 after 5 syntheses");
         println!("MEM [{variant}] speed: {audio_s:.1}s audio in {wall_s:.1}s wall = RTF {:.2} (debug build)", wall_s / audio_s);
-        unload(&eng).await;
+        unload_if(&eng, || true, || {}).await;
         show("6 after unload() (Loaded dropped)");
     }
 
@@ -894,7 +920,66 @@ mod tests {
         assert_eq!(current_voice(&eng).await.as_deref(), Some("bm_george"));
         let (a2, _) = synthesize(&eng, "At your service, sir.", 1.0).await.expect("synth2");
         assert!(a2.len() > 12_000);
-        unload(&eng).await;
+        unload_if(&eng, || true, || {}).await;
         assert!(!is_loaded(&eng).await);
+    }
+}
+
+#[cfg(test)]
+mod unload_race_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn an_engine_that_became_busy_is_not_freed() {
+        let slot = tokio::sync::Mutex::new(Some(7));
+        let mut freed = false;
+        assert!(!unload_if(&slot, || false, || freed = true).await, "no longer due");
+        assert_eq!(*slot.lock().await, Some(7));
+        assert!(!freed);
+        assert!(unload_if(&slot, || true, || freed = true).await);
+        assert_eq!(*slot.lock().await, None);
+        assert!(freed);
+        assert!(!unload_if(&slot, || true, || panic!("nothing to free")).await);
+    }
+
+    #[tokio::test]
+    async fn a_line_whose_model_vanished_is_tried_once_more() {
+        let mut calls = 0;
+        let out = retry_if_unloaded(|| {
+            calls += 1;
+            let n = calls;
+            async move { if n == 1 { Err(NOT_LOADED.to_string()) } else { Ok(n) } }
+        })
+        .await;
+        assert_eq!(out, Ok(2));
+        let mut calls = 0;
+        let out: Result<(), String> = retry_if_unloaded(|| {
+            calls += 1;
+            async { Err(NOT_LOADED.to_string()) }
+        })
+        .await;
+        assert!(out.is_err());
+        assert_eq!(calls, 2, "once more, not for ever");
+        let mut calls = 0;
+        let out: Result<(), String> = retry_if_unloaded(|| {
+            calls += 1;
+            async { Err("kokoro: no offline voice installed yet".to_string()) }
+        })
+        .await;
+        assert!(out.is_err());
+        assert_eq!(calls, 1, "other failures are not repeated");
+    }
+
+    /// The speaking path marks the engine busy before it touches it, and the monitor frees it only through the guard.
+    #[test]
+    fn speaking_and_unloading_use_the_guarded_paths() {
+        let tts = include_str!("tts.rs");
+        let speak = tts.split("async fn synthesize_local(text: &str)").nth(1).unwrap().split("Ok((").next().unwrap();
+        let used = speak.find("mark_local_used()").expect("marked busy");
+        assert!(used < speak.find("ensure_loaded(engine)").unwrap(), "busy before the engine is touched");
+        assert!(speak.contains("retry_if_unloaded("));
+        assert!(tts.contains("crate::tts_kokoro::unload_if("));
+        let net = include_str!("tts_network.rs");
+        assert!(net.contains("crate::tts::unload_local_if_due().await"));
     }
 }
