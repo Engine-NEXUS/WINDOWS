@@ -306,8 +306,18 @@ pub(crate) async fn resume<R: Runtime>(app: &AppHandle<R>, request_id: String, p
 /// Per-capability execution timeout so a hung network/bridge call never stalls a flow forever.
 fn cap_timeout_for(cap: &str) -> Duration {
     match cap {
-        "whatsapp.send" => Duration::from_secs(30),
+        // longer than the request's own 30 s, so the request says what happened before the step gives up
+        "whatsapp.send" => Duration::from_secs(45),
         _ => Duration::from_secs(15),
+    }
+}
+
+/// Why a step that ran past its limit failed. A send may still have gone.
+fn timed_out_reason(cap: &str) -> String {
+    if cap == "whatsapp.send" {
+        crate::mcp_client::unconfirmed_reason(crate::mcp_client::McpServer::WhatsApp)
+    } else {
+        format!("{cap} timed out")
     }
 }
 
@@ -355,7 +365,7 @@ async fn drive<R: Runtime>(app: &AppHandle<R>, mut run: FlowRun, request_id: Str
             Next::Run { cap, inputs } => {
                 let result = match tokio::time::timeout(cap_timeout_for(cap), run_cap(app, cap, &inputs, &cancel)).await {
                     Ok(r) => r,
-                    Err(_) => Err(format!("{cap} timed out")),
+                    Err(_) => Err(timed_out_reason(cap)),
                 };
                 // A stop that arrived while the step ran wins over its result: nothing more is said or done.
                 if cancel.load(Ordering::Relaxed) {
@@ -509,6 +519,8 @@ async fn run_cap<R: Runtime>(app: &AppHandle<R>, cap: &str, inputs: &BTreeMap<St
             .await;
             if result.ok {
                 Ok((BTreeMap::new(), Some("Sent, sir.".into())))
+            } else if result.unconfirmed_write() {
+                Err(crate::mcp_client::unconfirmed_reason(McpServer::WhatsApp))
             } else {
                 Err(format!("WhatsApp did not accept it ({})", result.error.unwrap_or_else(|| "unknown error".into())))
             }
@@ -603,5 +615,15 @@ mod tests {
         let msg = serde_json::json!({"payload": {"headers": [{"name": "From", "value": "\"Acme Events\" <hello@acme.example>"}]}});
         assert_eq!(sender_label(&msg), "an email from Acme Events");
         assert_eq!(sender_label(&serde_json::json!({})), "an email");
+    }
+}
+
+#[cfg(test)]
+mod send_limit_tests {
+    #[test]
+    fn a_send_that_outlasts_its_step_is_unconfirmed_not_failed() {
+        assert!(super::cap_timeout_for("whatsapp.send") > std::time::Duration::from_secs(30), "the request reports first");
+        assert!(super::timed_out_reason("whatsapp.send").contains("check WhatsApp"));
+        assert_eq!(super::timed_out_reason("mail.check"), "mail.check timed out");
     }
 }

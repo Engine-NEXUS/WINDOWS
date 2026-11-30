@@ -4449,6 +4449,10 @@ async fn dispatch_to_mcp<R: Runtime>(
             .clone()
             .unwrap_or_else(|| "unknown MCP error".to_string());
         tracing::warn!("orchestrator: mcp {} failed: {}", server.name(), err);
+        if result.unconfirmed_write() {
+            // It may have happened: no automatic retry, and say so plainly.
+            return Err(format!("{}, sir.", crate::mcp_client::unconfirmed_reason(server)));
+        }
         // Stash for auto-retry: when the Connect card's monitor sees the
         // server turn Ready, it replays this exact call (Composio
         // WAIT_FOR_CONNECTIONS shape — no re-speaking, no re-confirm).
@@ -11338,10 +11342,15 @@ pub async fn orchestrator_mcp_confirm<R: Runtime>(
             .error
             .clone()
             .unwrap_or_else(|| "unknown MCP error".to_string());
-        let spoken = mcp_error_guidance(server, &err);
-        let retry_transcript = pending["transcript"].as_str().unwrap_or("");
-        stash_mcp_retry(server, tool, &params);
-        open_mcp_connect_card(&app, server, retry_transcript).await;
+        let spoken = if result.unconfirmed_write() {
+            // It may have happened: no automatic retry, and say so plainly.
+            format!("{}, sir.", crate::mcp_client::unconfirmed_reason(server))
+        } else {
+            let retry_transcript = pending["transcript"].as_str().unwrap_or("");
+            stash_mcp_retry(server, tool, &params);
+            open_mcp_connect_card(&app, server, retry_transcript).await;
+            mcp_error_guidance(server, &err)
+        };
         emit(
             &app,
             &OrchestratorEvent::Error {

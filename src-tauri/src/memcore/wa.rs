@@ -1097,7 +1097,7 @@ mod tests {
 
     // ── the real call path, against a mock bridge ──
 
-    static MOCK_GUARD: Mutex<()> = Mutex::new(());
+    use crate::mcp_client::TEST_WHATSAPP_GUARD as MOCK_GUARD;
 
     struct MockBridge {
         log: Arc<Mutex<Vec<String>>>,
