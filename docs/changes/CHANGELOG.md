@@ -1,5 +1,13 @@
 # NEXUS — Changelog
 
+## 2026-11-30 — Five older reliability fixes
+
+An unconfirmed WhatsApp send (or other change) is no longer reported as failed or re-run automatically; the offline voice cannot be unloaded under a sentence; live flows default to off everywhere; a Copilot release that never arrives no longer sticks the key; a random speech-test failure is fixed. Offline tests only. [Record](221-five-older-reliability-fixes.md).
+
+## 2026-11-30 — Offline command model unloaded when idle; `[RAM]` log line
+
+The offline command model is no longer preloaded while online and is unloaded after 5 idle minutes; a `[RAM]` line is logged on unload. After review, low-memory mode on dynamic windows, shorter offline-voice timings and an uncalled command were reverted. Offline tests only; no live RAM measurement. [Record](219-ram-optimization-and-process-probe.md), [Research](../../docs/research/2026-11-30-ram-states-and-latency-roadmap.md).
+
 ## 2026-11-30 — Copilot key (owner laptop): release fix, test build option
 
 A Copilot-key release with Ctrl or Alt held no longer leaves the key stuck, the unused-code check passes again, and the contributor test build accepts `--owner-laptop` (off by default; other laptops use Ctrl+Space only). Offline tests only; the key has not been tried live. [Record](218-copilot-key-release-and-test-build.md).
