@@ -84,6 +84,7 @@ export const FEATURES: Feature[] = [
   bool({ id: "ghost-ack", group: "Desktop control", title: "Ghost: say how many commands are queued", what: "A short spoken note when several commands are waiting.", key: "ghostDepthAck", def: true }),
   bool({ id: "hand-mode", group: "Desktop control", title: "Hand Mode (camera pointer)", what: "Lets \"hand mode\" use the camera to move the cursor.", key: "handMode", def: true, risk: "desktop" }),
   bool({ id: "hand-preview", group: "Desktop control", title: "Hand Mode: preview only", what: "Shows what it would click without touching the mouse.", key: "handMousePreview", def: false, dependsOn: "handMode" }),
+  bool({ id: "hand-classic", group: "Desktop control", title: "Hand Mode: classic pointer feel", what: "The earlier, faster pointer. Applies the next time you show three palms.", key: "handClassicPointer", def: false, dependsOn: "handMode" }),
   bool({ id: "hand-camera", group: "Desktop control", title: "Hand Mode: show camera picture", what: "Debug view of the camera frame.", key: "handShowCamera", def: false, risk: "mic", dependsOn: "handMode" }),
   bool({ id: "hand-trace", group: "Desktop control", title: "Hand Mode: record landmark numbers", what: "Writes landmark numbers (no images) to a file, for tuning.", key: "handTrace", def: false, dependsOn: "handMode" }),
   bool({ id: "hand-ghost", group: "Desktop control", title: "Hand Mode starts with Ghost", what: "Entering Ghost also starts Hand Mode.", key: "handWithGhost", def: false, risk: "desktop", dependsOn: "handMode" }),
