@@ -3290,6 +3290,15 @@ pub(crate) fn drop_stuck_hold(session: u64) -> bool {
     stuck
 }
 
+/// Abort the capture the held key opened, if it is still open: nothing from it is used (a lost Copilot release).
+#[cfg(all(target_os = "windows", feature = "owner-laptop"))]
+pub(crate) fn drop_open_hold() -> bool {
+    #[cfg(not(feature = "mock-wake"))]
+    return drop_stuck_hold(HOLD_SESSION.load(std::sync::atomic::Ordering::SeqCst));
+    #[cfg(feature = "mock-wake")]
+    false
+}
+
 #[cfg(feature = "mock-wake")]
 pub(crate) fn start_hold_capture() {}
 #[cfg(feature = "mock-wake")]

@@ -76,6 +76,18 @@ fn call_key_released<R: Runtime>(app: &AppHandle<R>) {
     });
 }
 
+/// Forget a call whose key release never arrived. Its recording is dropped: nothing from it is typed or run.
+#[cfg(all(target_os = "windows", feature = "owner-laptop"))]
+fn drop_stale_call<R: Runtime>(app: &AppHandle<R>) {
+    CALL_DOWN.lock().take();
+    let dropped = crate::wakeword_oww::drop_open_hold();
+    tracing::warn!("hotkey: the Copilot key's release never arrived; forgotten (recording dropped: {dropped})");
+    let _ = tauri::Emitter::emit(app, "orb:key_held", false);
+    if dropped {
+        let _ = tauri::Emitter::emit(app, "orb:cancel", ());
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct AgentState {
     pub capturing: bool,
@@ -243,6 +255,17 @@ pub(crate) enum CopilotHookDecision {
 #[cfg(any(test, all(target_os = "windows", feature = "owner-laptop")))]
 const VK_F23_CODE: u32 = 0x86;
 
+/// A held key repeats at most about a second apart. A key-down later than this, while the key still counts as
+/// held, means its release never arrived (the screen locked mid-hold, for example).
+#[cfg(any(test, all(target_os = "windows", feature = "owner-laptop")))]
+const STALE_HOLD_AFTER: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// Is the remembered hold left over from a lost release? Pure.
+#[cfg(any(test, all(target_os = "windows", feature = "owner-laptop")))]
+pub(crate) fn hold_is_stale(held: bool, is_key_down: bool, since_last_down: Option<std::time::Duration>) -> bool {
+    held && is_key_down && since_last_down.is_some_and(|gap| gap > STALE_HOLD_AFTER)
+}
+
 /// Ctrl or Alt only stop a new press from being taken. Once a press was taken, its repeats and its release are
 /// taken too, whatever else is held by then: a release that slipped through would leave the key stuck.
 #[cfg(any(test, all(target_os = "windows", feature = "owner-laptop")))]
@@ -267,8 +290,8 @@ pub(crate) fn copilot_key_action(
 #[cfg(all(target_os = "windows", feature = "owner-laptop"))]
 mod copilot_hook {
     use super::{
-        call_key_released, copilot_key_action, dispatch_pressed, CopilotHookDecision,
-        COPILOT_WAKE_ENABLED,
+        call_key_released, copilot_key_action, dispatch_pressed, drop_stale_call, hold_is_stale, CopilotHookDecision,
+        COPILOT_WAKE_ENABLED, VK_F23_CODE,
     };
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{mpsc, OnceLock};
@@ -287,7 +310,12 @@ mod copilot_hook {
     enum CopilotEvent {
         Pressed,
         Released,
+        /// The release of the last press never arrived.
+        Lost,
     }
+
+    /// When the key last went down (its auto-repeats count).
+    static LAST_DOWN: parking_lot::Mutex<Option<std::time::Instant>> = parking_lot::Mutex::new(None);
 
     static COPILOT_HELD: AtomicBool = AtomicBool::new(false);
     static EVENT_TX: OnceLock<mpsc::Sender<CopilotEvent>> = OnceLock::new();
@@ -347,7 +375,17 @@ mod copilot_hook {
                 let ctrl_down = (GetAsyncKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0;
                 let alt_down = (GetAsyncKeyState(VK_MENU.0 as i32) as u16 & 0x8000) != 0;
                 let enabled = COPILOT_WAKE_ENABLED.load(Ordering::Relaxed);
-                let held = COPILOT_HELD.load(Ordering::SeqCst);
+                let mut held = COPILOT_HELD.load(Ordering::SeqCst);
+                if kb.vkCode == VK_F23_CODE && is_down {
+                    let since = LAST_DOWN.lock().replace(std::time::Instant::now()).map(|t| t.elapsed());
+                    if hold_is_stale(held, is_down, since) {
+                        COPILOT_HELD.store(false, Ordering::SeqCst);
+                        held = false;
+                        if let Some(tx) = EVENT_TX.get() {
+                            let _ = tx.send(CopilotEvent::Lost);
+                        }
+                    }
+                }
 
                 match copilot_key_action(enabled, is_down, kb.vkCode, ctrl_down || alt_down, held) {
                     CopilotHookDecision::PassThrough => {}
@@ -392,6 +430,9 @@ mod copilot_hook {
                         }
                         CopilotEvent::Released => {
                             call_key_released(&dispatch_handle);
+                        }
+                        CopilotEvent::Lost => {
+                            drop_stale_call(&dispatch_handle);
                         }
                     }
                 }
@@ -589,6 +630,27 @@ mod tests {
         assert_eq!(copilot_key_action(true, true, VK_F23_CODE, false, true), CopilotHookDecision::SwallowIgnore);
         assert_eq!(copilot_key_action(true, false, VK_F23_CODE, false, true), CopilotHookDecision::SwallowRelease);
         assert_eq!(copilot_key_action(true, false, VK_F23_CODE, false, false), CopilotHookDecision::PassThrough);
+    }
+
+    #[test]
+    fn only_a_key_down_long_after_the_last_one_ends_a_lost_hold() {
+        let ms = |n| Some(std::time::Duration::from_millis(n));
+        assert!(!hold_is_stale(true, true, ms(30)), "auto-repeat");
+        assert!(!hold_is_stale(true, true, ms(1000)), "the longest repeat delay");
+        assert!(hold_is_stale(true, true, ms(1600)), "its release was lost");
+        assert!(!hold_is_stale(true, false, ms(60_000)), "a release after a long hold is a normal release");
+        assert!(!hold_is_stale(false, true, ms(60_000)), "an ordinary new press");
+        assert!(!hold_is_stale(true, true, None));
+    }
+
+    /// The hook itself is compiled only for the owner's laptop: pin that it uses the rule.
+    #[test]
+    fn the_hook_drops_a_lost_hold_before_deciding() {
+        let src = include_str!("hotkey.rs");
+        let hook = &src[src.find("unsafe extern \"system\" fn ll_keyboard_proc").unwrap()..src.find("pub fn init<R: Runtime>(app: &AppHandle<R>) {").unwrap()];
+        let stale = hook.find("if hold_is_stale(held, is_down, since) {").expect("checked");
+        assert!(stale < hook.find("match copilot_key_action(").unwrap(), "before the decision");
+        assert!(hook.contains("CopilotEvent::Lost"));
     }
 
     #[test]
