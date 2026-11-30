@@ -4,8 +4,8 @@
 //! 21 landmarks per frame to `hand_frame`; the pure `engine` decides what the hand means; this
 //! module owns the session, the safety gates and the mouse output.
 //!
-//! LIVE BY DEFAULT: arming (palm, fist, palm, fist) is the confirmation, so the cursor follows the hand at
-//! once. `handMousePreview` (or "hand mouse preview") makes it read-only: decisions are only drawn on the
+//! LIVE BY DEFAULT: arming (the open palm shown three times) is the confirmation, so the cursor follows the hand at
+//! once. Holding the open palm still switches the pointer off. `handMousePreview` (or "hand mouse preview") makes it read-only: decisions are only drawn on the
 //! overlay ("would click here") and never reach the real mouse.
 //!
 //! The camera exists only while the mode is on (window created on demand, destroyed on exit), no
@@ -52,6 +52,9 @@ const SNAP_RADIUS_PX: i32 = 36;
 const HUD_EMIT_EVERY: Duration = Duration::from_millis(50);
 const METRICS_EVERY: Duration = Duration::from_secs(5);
 const NO_FRAMES_WARN: Duration = Duration::from_secs(12);
+/// No frame at all for this long, armed or not: the camera or the model is gone, so the mode ends (it would
+/// otherwise stay on, with the wake word muted, for ever: the idle exit needs frames to run).
+const NO_FRAMES_EXIT: Duration = Duration::from_secs(45);
 /// Armed and no frame at all for this long: the camera froze. Disarm (which releases a held drag).
 /// Frames arrive at least every few hundred ms even with no hand in view (every 3rd frame at 6 fps).
 const FRAME_STALL_DISARM: Duration = Duration::from_secs(2);
@@ -110,6 +113,12 @@ pub struct FrameIn {
 
 /// A frame older than this is never allowed to move the pointer (camera capture to arrival).
 const MAX_FRAME_AGE_MS: f64 = 3000.0;
+
+/// The engine's clock for one frame: when the camera captured it, not when it arrived, so uneven inference and
+/// IPC delays do not look like the hand changing speed. Always later than the previous frame.
+fn engine_time(arrival_ms: u64, age_ms: f64, last_t: u64) -> u64 {
+    arrival_ms.saturating_sub(age_ms.clamp(0.0, 1000.0) as u64).max(last_t + 1)
+}
 
 /// Whether a frame may change pointer or gesture state: its sequence must advance (a restarted
 /// window begins again at 1) and its capture age must be sane. Frames without a sequence pass.
@@ -219,6 +228,8 @@ struct Session {
     started: Instant,
     last_frame: Instant,
     last_seq: u64,
+    /// Engine time of the previous frame (see `engine_time`).
+    last_t: u64,
     stale_rejected: u64,
     last_emit: Instant,
     fps_window: (Instant, u32, f64),
@@ -296,9 +307,129 @@ fn guard_now() -> Option<String> {
     guard_decision(&title, &process, target_elevated, self_elevated)
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
-fn guard_now() -> Option<String> {
-    Some("hand mouse output is not implemented on this platform".to_string())
+/// The top-level window under a screen point and the process that owns it.
+#[cfg(target_os = "windows")]
+fn root_window_at(x: i32, y: i32) -> Option<(windows::Win32::Foundation::HWND, u32)> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetWindowThreadProcessId, WindowFromPoint, GA_ROOT};
+    unsafe {
+        let hit = WindowFromPoint(POINT { x, y });
+        if hit.0 == 0 {
+            return None;
+        }
+        let root = GetAncestor(hit, GA_ROOT);
+        let root = if root.0 == 0 { hit } else { root };
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(root, &mut pid as *mut u32);
+        Some((root, pid))
+    }
+}
+
+/// The same protection gate for the window the click will actually land in, which is not always the foreground one.
+#[cfg(target_os = "windows")]
+fn guard_at(x: i32, y: i32) -> Option<String> {
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowTextW;
+    let (hwnd, pid) = root_window_at(x, y)?;
+    if pid == std::process::id() {
+        return None; // our own overlay or panels
+    }
+    let mut buf = [0u16; 512];
+    let len = unsafe { GetWindowTextW(hwnd, &mut buf) }.max(0) as usize;
+    let title = String::from_utf16_lossy(&buf[..len.min(buf.len())]);
+    let process = crate::browser_url::process_name(pid).unwrap_or_default();
+    guard_decision(
+        &title,
+        &process,
+        crate::live::commands::window::window_process_elevated(hwnd),
+        crate::live::commands::window::our_process_elevated(),
+    )
+}
+
+#[cfg(not(target_os = "windows"))]
+fn guard_at(_x: i32, _y: i32) -> Option<String> {
+    None // the foreground gate (`guard_now`) is the only one here
+}
+
+/// Snapping reads the foreground window's controls, so it only applies when the point is in that window.
+#[cfg(target_os = "windows")]
+fn point_in_foreground(x: i32, y: i32) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    match root_window_at(x, y) {
+        Some((hwnd, pid)) => pid == std::process::id() || hwnd == unsafe { GetForegroundWindow() },
+        None => false,
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn point_in_foreground(_x: i32, _y: i32) -> bool {
+    true
+}
+
+/// A pixel as the 0..=65535 coordinate `SendInput` takes across the whole virtual desktop (rounded up, so
+/// Windows' own rounding down lands on the same pixel).
+fn virtual_abs(v: i32, origin: i32, size: i32) -> i32 {
+    let size = size.max(1) as i64;
+    (((v as i64 - origin as i64) * 65536 + size - 1) / size).clamp(0, 65535) as i32
+}
+
+/// Move the real cursor to a physical pixel on ANY monitor. The mouse library maps absolute moves to the
+/// primary monitor only.
+#[cfg(target_os = "windows")]
+fn move_cursor_to(_e: &mut enigo::Enigo, x: i32, y: i32) -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_MOVE, MOUSEEVENTF_VIRTUALDESK, MOUSEINPUT,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+    };
+    let (ox, oy, w, h) = unsafe {
+        (
+            GetSystemMetrics(SM_XVIRTUALSCREEN),
+            GetSystemMetrics(SM_YVIRTUALSCREEN),
+            GetSystemMetrics(SM_CXVIRTUALSCREEN),
+            GetSystemMetrics(SM_CYVIRTUALSCREEN),
+        )
+    };
+    let input = INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dx: virtual_abs(x, ox, w),
+                dy: virtual_abs(y, oy, h),
+                mouseData: 0,
+                dwFlags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    unsafe { SendInput(&[input], std::mem::size_of::<INPUT>() as i32) == 1 }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn move_cursor_to(e: &mut enigo::Enigo, x: i32, y: i32) -> bool {
+    use enigo::Mouse;
+    e.move_mouse(x, y, enigo::Coordinate::Abs).is_ok()
+}
+
+/// After a snapped click, move the engine's cursor to where the click really went, and move any pointer
+/// updates already queued by the same amount (they were computed before the engine knew).
+fn adopt_snap(dx: i32, dy: i32, queue: &mut std::collections::VecDeque<Out>, rx: &mpsc::Receiver<Out>) {
+    if dx == 0 && dy == 0 {
+        return;
+    }
+    // Nothing new can be queued while the session is locked.
+    let mut g = SESSION.lock();
+    if let Some(s) = g.as_mut() {
+        s.engine.shift_cursor(dx, dy);
+    }
+    queue.extend(rx.try_iter());
+    for m in queue.iter_mut() {
+        if let Out::Move(x, y) = m {
+            *x += dx;
+            *y += dy;
+        }
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -505,7 +636,7 @@ fn spawn_output_thread(snap: bool) -> mpsc::Sender<Out> {
     std::thread::Builder::new()
         .name("hand-out".into())
         .spawn(move || {
-            use enigo::{Axis, Coordinate, Direction, Enigo, Mouse, Settings};
+            use enigo::{Axis, Direction, Enigo, Mouse, Settings};
             let Ok(mut e) = Enigo::new(&Settings::default()) else {
                 tracing::warn!("hand: enigo init failed, mouse output disabled");
                 return;
@@ -522,7 +653,7 @@ fn spawn_output_thread(snap: bool) -> mpsc::Sender<Out> {
                 Button::Right => enigo::Button::Right,
             };
             let mv = |e: &mut Enigo, x: i32, y: i32| {
-                if e.move_mouse(x, y, Coordinate::Abs).is_ok() {
+                if move_cursor_to(e, x, y) {
                     LAST_SET.store(pack(x, y), Ordering::Relaxed);
                     LAST_SET_MS.store(now_epoch_ms() as u64, Ordering::Relaxed);
                 }
@@ -539,14 +670,13 @@ fn spawn_output_thread(snap: bool) -> mpsc::Sender<Out> {
                 }
             };
             loop {
+                // Checked on every pass: a steady stream of pointer moves must not postpone it.
+                if alt_since.is_some_and(|t| t.elapsed() > Duration::from_secs(12)) {
+                    release_alt(&mut alt_since, true);
+                }
                 let msg = match rx.recv_timeout(Duration::from_millis(500)) {
                     Ok(m) => m,
-                    Err(mpsc::RecvTimeoutError::Timeout) => {
-                        if alt_since.is_some_and(|t| t.elapsed() > Duration::from_secs(12)) {
-                            release_alt(&mut alt_since, true);
-                        }
-                        continue;
-                    }
+                    Err(mpsc::RecvTimeoutError::Timeout) => continue,
                     Err(mpsc::RecvTimeoutError::Disconnected) => {
                         release_alt(&mut alt_since, true);
                         return;
@@ -559,7 +689,8 @@ fn spawn_output_thread(snap: bool) -> mpsc::Sender<Out> {
                         Err(_) => break,
                     }
                 }
-                for msg in coalesce(batch) {
+                let mut queue: std::collections::VecDeque<Out> = coalesce(batch).into();
+                while let Some(msg) = queue.pop_front() {
                 match msg {
                     Out::Stop => {
                         release_alt(&mut alt_since, true);
@@ -572,12 +703,17 @@ fn spawn_output_thread(snap: bool) -> mpsc::Sender<Out> {
                             tracing::info!("hand: click blocked ({why})");
                             continue;
                         }
-                        let (x, y) = if snap { snapped_within(x, y, SNAP_DEADLINE) } else { (x, y) };
-                        mv(&mut e, x, y);
+                        let (sx, sy) = if snap && point_in_foreground(x, y) { snapped_within(x, y, SNAP_DEADLINE) } else { (x, y) };
+                        if let Some(why) = guard_at(sx, sy) {
+                            tracing::info!("hand: click blocked ({why})");
+                            continue;
+                        }
+                        mv(&mut e, sx, sy);
                         let _ = e.button(to_btn(b), Direction::Click);
+                        adopt_snap(sx - x, sy - y, &mut queue, &rx);
                     }
                     Out::Press(x, y) => {
-                        if let Some(why) = guard() {
+                        if let Some(why) = guard().or_else(|| guard_at(x, y)) {
                             tracing::info!("hand: drag blocked ({why})");
                             continue;
                         }
@@ -590,7 +726,8 @@ fn spawn_output_thread(snap: bool) -> mpsc::Sender<Out> {
                         let _ = e.button(enigo::Button::Left, Direction::Release);
                     }
                     Out::Scroll(lines) => {
-                        if guard().is_none() {
+                        // The wheel goes to the window under the cursor.
+                        if guard().is_none() && cursor_pos().and_then(|(x, y)| guard_at(x, y)).is_none() {
                             let _ = e.scroll(lines, Axis::Vertical);
                         }
                     }
@@ -700,7 +837,8 @@ fn apply<R: Runtime>(app: &AppHandle<R>, s: &mut Session, actions: Vec<Action>) 
                     s.engine.set_monitors(desktop(app).0);
                     let (sens, precision) = effective_pointer(app);
                     s.engine.set_pointer(sens, precision);
-                    println!("[HAND] pointer sensitivity x{sens:.2} (OS pointer speed{}, precision {})", if read_setting(app, "handSensitivity").and_then(|v| v.as_f64()).unwrap_or(0.0) > 0.0 { " overridden" } else { "" }, if precision { "on" } else { "off" });
+                    s.engine.set_classic(read_bool(app, "handClassicPointer", false));
+                    tracing::info!("[HAND] pointer sensitivity x{sens:.2} (OS pointer speed{}, precision {})", if read_setting(app, "handSensitivity").and_then(|v| v.as_f64()).unwrap_or(0.0) > 0.0 { " overridden" } else { "" }, if precision { "on" } else { "off" });
                     if let Some((x, y)) = cursor_pos() {
                         s.engine.seed_cursor(x, y);
                     }
@@ -716,21 +854,21 @@ fn apply<R: Runtime>(app: &AppHandle<R>, s: &mut Session, actions: Vec<Action>) 
                 }
                 beep(armed);
                 s.note = Some(if armed { "armed".into() } else { format!("disarmed ({reason})") });
-                println!("[HAND] {} ({reason}) live={live}", if armed { "ARMED" } else { "DISARMED" });
+                tracing::info!("[HAND] {} ({reason}) live={live}", if armed { "ARMED" } else { "DISARMED" });
                 s.last_action = Some(if armed { "armed" } else { "disarmed" });
                 s.action_seq += 1;
             }
             Action::PoseChanged { from, to, ratios, spread } => {
-                println!(
+                tracing::info!(
                     "[HAND] pose {from} -> {to}  (finger ratios idx={:.2} mid={:.2} ring={:.2} pinky={:.2}; >1.12 = straight; spread={spread:.2}, <{:.2} = fingers together)",
                     ratios[0], ratios[1], ratios[2], ratios[3], pose::FOUR_SPREAD_MAX
                 );
             }
             Action::BladeChanged { to, spread } => {
-                println!("[HAND] gesture pose {to} (spread={spread:.2})");
+                tracing::info!("[HAND] gesture pose {to} (spread={spread:.2})");
             }
             Action::Gesture(cmd) => {
-                println!("[HAND] gesture {} live={live}", cmd.id());
+                tracing::info!("[HAND] gesture {} live={live}", cmd.id());
                 s.last_action = Some(cmd.id());
                 s.action_seq += 1;
                 if live {
@@ -738,7 +876,7 @@ fn apply<R: Runtime>(app: &AppHandle<R>, s: &mut Session, actions: Vec<Action>) 
                 }
             }
             Action::ExitMode { reason } => {
-                println!("[HAND] exit requested ({reason})");
+                tracing::info!("[HAND] exit requested ({reason})");
                 beep(false);
                 let app = app.clone();
                 // `stop` takes the session lock this call already holds: leave through another thread.
@@ -850,10 +988,12 @@ pub async fn hand_frame<R: Runtime>(app: AppHandle<R>, frame: FrameIn) -> Result
     s.last_frame = now;
 
     let hand = frame.lm.as_deref().and_then(to_hand);
-    let t = s.started.elapsed().as_millis() as u64;
-    // True delay from camera capture to now. The pointer is led by (most of) it.
+    let arrival = s.started.elapsed().as_millis() as u64;
+    // True delay from camera capture to now. The classic pointer is led by (most of) it.
     let capture = frame.t_capture_epoch_ms.unwrap_or(frame.t_epoch_ms);
     let lat = (now_epoch_ms() - capture).clamp(0.0, 1000.0);
+    let t = engine_time(arrival, lat, s.last_t);
+    s.last_t = t;
     s.lat_ema = if s.lat_ema == 0.0 { lat } else { 0.8 * s.lat_ema + 0.2 * lat };
     s.engine.set_predict_ms(s.lat_ema * 0.7);
     let (actions, snap) = s.engine.step(t, hand.as_ref());
@@ -877,7 +1017,10 @@ pub async fn hand_frame<R: Runtime>(app: AppHandle<R>, frame: FrameIn) -> Result
     if let (Some(w), Some(lm)) = (s.trace.as_mut(), frame.lm.as_ref()) {
         if s.trace_bytes < TRACE_MAX_BYTES {
             let pts: Vec<[f64; 3]> = lm.iter().map(|p| [(p[0] * 1e4).round() / 1e4, (p[1] * 1e4).round() / 1e4, (p[2] * 1e4).round() / 1e4]).collect();
-            if let Ok(line) = serde_json::to_string(&serde_json::json!({ "t": t, "lm": pts })) {
+            // Pointer evidence for the alignment trial: capture time, arrival time, what the engine showed and did.
+            let acts: Vec<String> = actions.iter().map(|a| format!("{a:?}")).collect();
+            let row = serde_json::json!({ "t": t, "arr": arrival, "lm": pts, "cur": [snap.cursor.0, snap.cursor.1], "armed": snap.armed, "pose": snap.pose, "pinch": snap.pinch, "acts": acts });
+            if let Ok(line) = serde_json::to_string(&row) {
                 s.trace_bytes += line.len() as u64 + 1;
                 let _ = writeln!(w, "{line}");
             }
@@ -924,7 +1067,7 @@ pub async fn hand_frame<R: Runtime>(app: AppHandle<R>, frame: FrameIn) -> Result
                 }
             }
 
-            println!(
+            tracing::info!(
                 "[HAND] fps={:.1} hand={pct}% capture_to_rust_p50={lat}ms infer_p50={inf}ms lead={:.0}ms armed={} live={} clicks={} drags={} scrolls={} gpu_busy={} stale={}",
                 s.fps_window.2,
                 s.lat_ema * 0.7,
@@ -972,7 +1115,7 @@ pub struct HandInfo {
 
 #[tauri::command]
 pub async fn hand_info(info: HandInfo) -> Result<(), String> {
-    println!(
+    tracing::info!(
         "[HAND] camera={} delegate={} model_load={:.0}ms calibration: {}",
         info.camera, info.delegate, info.load_ms, info.calibration
     );
@@ -1026,7 +1169,7 @@ pub async fn hand_stats<R: Runtime>(app: AppHandle<R>, stats: HandStats) -> Resu
             }
         }
     }
-    println!(
+    tracing::info!(
         "[HAND] cam: source={} cam_fps(track)={:.1} cam_fps(rvfc)={:.1} proc_fps={:.1} driver_fps={:.0} busy_skips={} dropped={} capture_to_landmarks p50={:.0}ms p95={:.0}ms ({}) page={} exposure={} power={} covered={}",
         stats.source, stats.cam_fps_track, stats.cam_fps_rvfc, stats.proc_fps, stats.driver_fps,
         stats.busy_skips, stats.dropped, stats.e2e_p50, stats.e2e_p95, stats.latency_kind,
@@ -1064,14 +1207,14 @@ pub async fn hand_config<R: Runtime>(app: AppHandle<R>) -> HandConfig {
 /// The hand window could not start the camera or the model: tell the user and end the mode.
 #[tauri::command]
 pub async fn hand_error<R: Runtime>(app: AppHandle<R>, message: String) -> Result<(), String> {
-    println!("[HAND] ERR {message}");
+    tracing::info!("[HAND] ERR {message}");
     tracing::warn!("hand: window reported: {message}");
     if active() {
         stop(&app, "error");
         let (request_id, _) = crate::orchestrator::install_new_request(crate::orchestrator::Subsystem::LocalCommand);
         crate::orchestrator::speak_line(
             &app,
-            "Hand mode could not start, sir. The camera or the hand model is not available.".to_string(),
+            "Hand mode stopped, sir. The camera or the hand model is not available.".to_string(),
             &request_id,
         );
         crate::orchestrator::clear_active_request(&request_id);
@@ -1164,6 +1307,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String> {
         started: now,
         last_frame: now,
         last_seq: 0,
+        last_t: 0,
         stale_rejected: 0,
         last_emit: now,
         fps_window: (now, 0, 0.0),
@@ -1187,7 +1331,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String> {
     if read_bool(app, "handFocusMode", true) {
         let ep = crate::focus_mode::acquire("hand");
         FOCUS_EPOCH.store(ep, Ordering::SeqCst);
-        println!("[FOCUS] on");
+        tracing::info!("[FOCUS] on");
     }
     // Show the chip at once; the camera and the model take a few seconds.
     {
@@ -1197,7 +1341,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String> {
             hud(app, s, snap);
         }
     }
-    println!("[HAND] mode ON live={live} primary={}x{} monitors={}", screen.0, screen.1, mons.len());
+    tracing::info!("[HAND] mode ON live={live} primary={}x{} monitors={}", screen.0, screen.1, mons.len());
     spawn_watchdog(app.clone());
     Ok(live)
 }
@@ -1232,11 +1376,11 @@ pub fn stop<R: Runtime>(app: &AppHandle<R>, reason: &str) {
     let epoch = FOCUS_EPOCH.swap(0, Ordering::SeqCst);
     if epoch != 0 {
         crate::focus_mode::release(epoch);
-        println!("[FOCUS] off");
+        tracing::info!("[FOCUS] off");
     }
     let _ = crate::dyn_windows::destroy_window(app, "hand");
     let _ = app.emit("hand:stopped", ());
-    println!("[HAND] mode OFF ({reason})");
+    tracing::info!("[HAND] mode OFF ({reason})");
 }
 
 pub fn set_live<R: Runtime>(app: &AppHandle<R>, live: bool) -> bool {
@@ -1248,14 +1392,14 @@ pub fn set_live<R: Runtime>(app: &AppHandle<R>, live: bool) -> bool {
         disarm(app, "preview");
     }
     LIVE.store(live, Ordering::Relaxed);
-    println!("[HAND] live={live}");
+    tracing::info!("[HAND] live={live}");
     true
 }
 
 /// Voice "click here" / "double click" / "right click": click where the cursor is now. Works with the
 /// hand pointer or the real mouse, with the same protected/admin-window refusal as hand clicks.
 pub fn pointer_click(kind: &str) -> Result<(), String> {
-    if let Some(why) = guard_now() {
+    if let Some(why) = guard_now().or_else(|| cursor_pos().and_then(|(x, y)| guard_at(x, y))) {
         return Err(format!("I won't click in a {why}, sir."));
     }
     use enigo::{Button as B, Direction, Enigo, Mouse, Settings};
@@ -1330,12 +1474,16 @@ fn spawn_watchdog<R: Runtime>(app: AppHandle<R>) {
                     None => return,
                 }
             };
+            if silent_for > NO_FRAMES_EXIT {
+                stop(&app, "no-frames");
+                return;
+            }
             if silent_for > NO_FRAMES_WARN && !warned {
                 warned = true;
-                println!("[HAND] WARN no frames for {}s: camera busy or model missing?", silent_for.as_secs());
+                tracing::info!("[HAND] WARN no frames for {}s: camera busy or model missing?", silent_for.as_secs());
             }
             if frames_stalled(armed, silent_for) {
-                println!("[HAND] camera stalled {}ms while armed: releasing and disarming", silent_for.as_millis());
+                tracing::info!("[HAND] camera stalled {}ms while armed: releasing and disarming", silent_for.as_millis());
                 disarm(&app, "camera-stalled");
                 continue;
             }
@@ -1412,6 +1560,39 @@ mod tests {
         assert!(!frames_stalled(true, Duration::from_millis(1500)));
         assert!(frames_stalled(true, Duration::from_millis(2100)));
         assert!(!frames_stalled(false, Duration::from_secs(60)));
+    }
+
+    #[test]
+    fn the_engine_clock_follows_capture_time_and_never_goes_back() {
+        assert_eq!(engine_time(1000, 60.0, 0), 940);
+        assert_eq!(engine_time(1033, 40.0, 940), 993, "a faster frame keeps its own capture time");
+        assert_eq!(engine_time(1040, 200.0, 993), 994, "never earlier than the frame before");
+        assert_eq!(engine_time(20, 500.0, 0), 1);
+        assert_eq!(engine_time(5000, 9000.0, 0), 4000, "an absurd age is capped");
+    }
+
+    #[test]
+    fn every_pixel_of_a_virtual_desktop_survives_the_trip_through_send_input() {
+        // 2560 px monitor left of a 1920 px primary: origin -2560, width 4480.
+        for (origin, size) in [(-2560, 4480), (0, 1920), (0, 2160), (-1080, 3000)] {
+            for v in origin..origin + size {
+                let n = virtual_abs(v, origin, size) as i64;
+                assert_eq!((n * size as i64) >> 16, (v - origin) as i64, "pixel {v} of ({origin}, {size})");
+            }
+        }
+        assert_eq!(virtual_abs(-9000, 0, 1920), 0);
+        assert_eq!(virtual_abs(9000, 0, 1920), 65535);
+    }
+
+    #[test]
+    fn queued_moves_follow_a_snapped_click() {
+        let (tx, rx) = mpsc::channel();
+        tx.send(Out::Move(110, 100)).unwrap();
+        let mut queue = std::collections::VecDeque::from([Out::Move(101, 100), Out::Click(101, 100, Button::Left)]);
+        adopt_snap(20, -5, &mut queue, &rx);
+        assert!(matches!(queue[0], Out::Move(121, 95)));
+        assert!(matches!(queue[1], Out::Click(101, 100, _)), "an already decided click stays where it was decided");
+        assert!(matches!(queue[2], Out::Move(130, 95)));
     }
 
     #[test]

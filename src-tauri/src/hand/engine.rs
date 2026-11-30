@@ -100,9 +100,16 @@ pub struct Config {
     pub mirror: bool,
     /// Camera frame height / width (4:3 = 0.75), so a vertical hand move maps to the same distance as a horizontal one.
     pub aspect: f64,
+    /// Screen widths per camera width for a slow, aiming hand.
     pub base_gain: f64,
     /// How much faster a quick hand moves the cursor than a slow one (1.0 = up to double).
     pub accel_gain: f64,
+    /// The same two values when "enhance pointer precision" is off: a nearly flat curve.
+    pub flat_gain: f64,
+    pub flat_accel: f64,
+    /// Furthest the pointer may be led ahead of the hand, as a share of the camera frame. 0 = no lead: leading
+    /// made the cursor spring back after every fast stop (research hand-mode 03).
+    pub max_lead: f64,
     /// The user's own pointer speed setting as a multiplier (Windows speed 10 = 1.0). Scales the whole mapping.
     pub sensitivity: f64,
     /// "Enhance pointer precision" (mouse acceleration) is on in the OS: keep the acceleration curve; off = nearly linear.
@@ -150,8 +157,11 @@ impl Config {
             monitors: vec![Mon::new(0.0, 0.0, screen.0, screen.1)],
             mirror: true,
             aspect: 0.75,
-            base_gain: 2.4,
-            accel_gain: 2.2,
+            base_gain: PRECISE.0,
+            accel_gain: PRECISE.1,
+            flat_gain: 2.4,
+            flat_accel: 0.55,
+            max_lead: PRECISE.2,
             sensitivity: 1.0,
             precision: true,
             pinch_close: 0.38,
@@ -336,8 +346,10 @@ pub struct Engine {
     vel: (f64, f64),
 }
 
-/// Never lead the hand by more than this fraction of the camera frame, whatever the speed.
-const MAX_LEAD: f64 = 0.04;
+/// (slow-hand gain, acceleration, maximum lead). Both styles reach the same top gain (about 7.7).
+/// `PRECISE` is gentle for a slow hand and never leads; `CLASSIC` is the earlier feel, kept for comparison.
+const PRECISE: (f64, f64, f64) = (1.0, 6.7, 0.0);
+const CLASSIC: (f64, f64, f64) = (2.4, 2.2, 0.04);
 
 impl Engine {
     pub fn new(cfg: Config) -> Self {
@@ -386,6 +398,25 @@ impl Engine {
         self.cfg.precision = precision;
     }
 
+    /// Pointer feel: precise (default) or the earlier classic one.
+    pub fn set_classic(&mut self, classic: bool) {
+        let (base, accel, lead) = if classic { CLASSIC } else { PRECISE };
+        self.cfg.base_gain = base;
+        self.cfg.accel_gain = accel;
+        self.cfg.max_lead = lead;
+    }
+
+    /// The click was injected somewhere else than the engine decided (snapped to a control): move the engine's
+    /// cursor by the same amount, or the next hand movement would pull the real cursor back.
+    pub fn shift_cursor(&mut self, dx: i32, dy: i32) {
+        let by = |p: (f64, f64)| (p.0 + dx as f64, p.1 + dy as f64);
+        self.cursor = clamp_to_monitors(&self.cfg.monitors, by(self.cursor));
+        for h in self.history.iter_mut() {
+            h.1 = clamp_to_monitors(&self.cfg.monitors, by(h.1));
+        }
+        self.last_sent = self.pos();
+    }
+
     /// Lead the pointer by the measured pipeline delay so it lands where the hand IS, not where it was.
     pub fn set_predict_ms(&mut self, ms: f64) {
         self.predict_ms = ms.clamp(0.0, 90.0);
@@ -408,9 +439,10 @@ impl Engine {
         self.prev_filtered = Some((fx, fy, t_ms));
         self.vel = (0.5 * self.vel.0 + 0.5 * v.0, 0.5 * self.vel.1 + 0.5 * v.1);
         let lead = self.predict_ms / 1000.0;
+        let max = self.cfg.max_lead.max(0.0);
         (
-            fx + (self.vel.0 * lead).clamp(-MAX_LEAD, MAX_LEAD),
-            fy + (self.vel.1 * lead).clamp(-MAX_LEAD, MAX_LEAD),
+            fx + (self.vel.0 * lead).clamp(-max, max),
+            fy + (self.vel.1 * lead).clamp(-max, max),
         )
     }
 
@@ -654,8 +686,8 @@ impl Engine {
         // pointer speed scales everything; with "enhance pointer precision" off the curve is nearly flat.
         let ramp = ((speed - 0.12) / 1.3).clamp(0.0, 1.0);
         let curve = ramp * ramp * (3.0 - 2.0 * ramp);
-        let accel = if self.cfg.precision { self.cfg.accel_gain } else { self.cfg.accel_gain * 0.25 };
-        let gain = self.cfg.base_gain * self.cfg.sensitivity.clamp(0.1, 4.0) * (1.0 + accel * curve);
+        let (base, accel) = if self.cfg.precision { (self.cfg.base_gain, self.cfg.accel_gain) } else { (self.cfg.flat_gain, self.cfg.flat_accel) };
+        let gain = base * self.cfg.sensitivity.clamp(0.1, 4.0) * (1.0 + accel * curve);
         // Scale by the monitor the cursor is on, then let the result cross onto a neighbour if it lands there.
         let m = monitor_at(&self.cfg.monitors, self.cursor);
         let next = (self.cursor.0 + dx_n * m.w * gain, self.cursor.1 + dy_n * self.cfg.aspect * m.w * gain);
@@ -1115,9 +1147,88 @@ mod tests {
     }
 
     fn rig_with_predict(ms: f64) -> Rig {
-        let mut r = Rig::new();
+        let mut r = classic_rig();
         r.e.set_predict_ms(ms);
         r
+    }
+
+    fn classic_rig() -> Rig {
+        let mut r = Rig::new();
+        r.e.set_classic(true);
+        r
+    }
+
+    /// Cursor travel for `total` camera widths moved over `ms`.
+    fn travel_in(classic: bool, total: f64, ms: u64) -> i32 {
+        let mut r = Rig::new();
+        r.e.set_classic(classic);
+        r.arm();
+        r.e.seed_cursor(960, 540);
+        let mut h = palm();
+        r.hold(&h, 300);
+        let n = (ms / STEP).max(1);
+        let x0 = r.snap.as_ref().unwrap().cursor.0;
+        for _ in 0..n {
+            h = shifted(&h, -total / n as f64, 0.0);
+            r.frame(Some(&h));
+        }
+        r.hold(&h, 600);
+        r.snap.as_ref().unwrap().cursor.0 - x0
+    }
+
+    #[test]
+    fn a_slow_hand_is_much_finer_in_the_precise_style_and_a_fast_one_still_covers_ground() {
+        let (slow_p, slow_c) = (travel_in(false, 0.05, 2500), travel_in(true, 0.05, 2500));
+        assert!(slow_p > 0 && (slow_p as f64) < slow_c as f64 * 0.55, "precise {slow_p} vs classic {slow_c}");
+        let (fast_p, fast_c) = (travel_in(false, 0.3, 200), travel_in(true, 0.3, 200));
+        assert!(fast_p as f64 > fast_c as f64 * 0.75, "precise {fast_p} vs classic {fast_c}");
+    }
+
+    #[test]
+    fn the_precise_style_never_leads_so_a_stopped_hand_does_not_spring_back() {
+        let mut r = Rig::new();
+        r.e.set_predict_ms(80.0);
+        r.arm();
+        r.hold(&palm(), 300);
+        let mut h = palm();
+        let mut furthest = i32::MIN;
+        for _ in 0..10 {
+            h = shifted(&h, -0.012, 0.0);
+            r.frame(Some(&h));
+            furthest = furthest.max(r.snap.as_ref().unwrap().cursor.0);
+        }
+        for _ in 0..40 {
+            r.frame(Some(&h));
+            furthest = furthest.max(r.snap.as_ref().unwrap().cursor.0);
+        }
+        let end = r.snap.as_ref().unwrap().cursor.0;
+        assert!(furthest - end <= 10, "overshoot {} px", furthest - end);
+    }
+
+    #[test]
+    fn a_snapped_click_moves_the_engine_cursor_with_it() {
+        let mut r = Rig::new();
+        r.arm();
+        r.hold(&palm(), 300);
+        let before = r.snap.as_ref().unwrap().cursor;
+        r.e.shift_cursor(30, -12);
+        r.actions.clear();
+        r.hold(&palm(), 300);
+        let after = r.snap.as_ref().unwrap().cursor;
+        assert_eq!(after, (before.0 + 30, before.1 - 12), "a still hand keeps the cursor on the snapped point");
+        assert!(r.actions.iter().all(|a| !matches!(a, Action::Move { .. })), "no move back: {:?}", r.actions);
+    }
+
+    #[test]
+    fn a_tilted_palm_keeps_pointing_and_fires_no_tab_gesture() {
+        let mut r = gesture_rig();
+        let mut h = palm();
+        h[20] = Pt { x: 0.58, y: 0.507, z: 0.0 }; // pinky only partly curled (ratio about 1.08)
+        r.hold(&h, 500);
+        let before = r.snap.as_ref().unwrap().cursor;
+        flick(&mut r, &h, -0.14, 0.0);
+        assert!(gestures_of(&r).is_empty(), "{:?}", gestures_of(&r));
+        assert!(r.snap.as_ref().unwrap().cursor.0 > before.0 + 100, "the pointer must move: {before:?}");
     }
 
     #[test]
@@ -1130,7 +1241,7 @@ mod tests {
         }
         assert_eq!(still.snap.clone().unwrap().cursor, off.snap.clone().unwrap().cursor, "a still hand must not drift");
 
-        let (mut a, mut b) = (rig_with_predict(80.0), Rig::new());
+        let (mut a, mut b) = (rig_with_predict(80.0), classic_rig());
         for r in [&mut a, &mut b] {
             r.arm();
             r.hold(&palm(), 300);
@@ -1144,7 +1255,7 @@ mod tests {
 
     #[test]
     fn the_lead_is_clamped_whatever_the_speed() {
-        let (mut a, mut b) = (rig_with_predict(90.0), Rig::new());
+        let (mut a, mut b) = (rig_with_predict(90.0), classic_rig());
         for r in [&mut a, &mut b] {
             r.arm();
             r.hold(&palm(), 300);
@@ -1223,7 +1334,7 @@ mod tests {
         // The hand sweeps toward a target; the pinch closes while it is still moving.
         let mut cursors = Vec::new();
         for i in 0..14 {
-            r.frame(Some(&shifted(&palm(), -0.005 * i as f64, 0.0)));
+            r.frame(Some(&shifted(&palm(), -0.008 * i as f64, 0.0)));
             cursors.push(r.snap.clone().unwrap().cursor);
         }
         let p = 14;
@@ -1231,7 +1342,7 @@ mod tests {
         let at_close = cursors[p - 1];
         assert!((at_close.0 - aim.0).abs() > 30, "test must move enough to tell the two apart: {aim:?} vs {at_close:?}");
         for i in 0..4 {
-            r.frame(Some(&shifted(&hand([true; 4], true), -0.005 * (p + i) as f64, 0.0)));
+            r.frame(Some(&shifted(&hand([true; 4], true), -0.008 * (p + i) as f64, 0.0)));
         }
         r.hold(&shifted(&palm(), -0.1, 0.0), 200);
         let clicks = r.clicks();

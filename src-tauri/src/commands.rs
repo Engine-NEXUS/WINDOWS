@@ -1888,6 +1888,9 @@ pub struct NexusSettings {
     /// A hand click just outside a control snaps to the nearest control. Default on.
     #[serde(default = "default_true")]
     pub hand_snap: bool,
+    /// The earlier pointer feel (faster for a slow hand, leads the hand). Default off: the precise pointer.
+    #[serde(default)]
+    pub hand_classic_pointer: bool,
     /// Touchpad-style gestures with 3 fingers: flick = next/previous tab, flick up = window switcher. Default on.
     #[serde(default = "default_true")]
     pub hand_gestures: bool,
@@ -2469,6 +2472,7 @@ impl Default for NexusSettings {
             hand_trace: false,
             hand_with_ghost: false,
             hand_snap: true,
+            hand_classic_pointer: false,
             hand_gestures: true,
             reminder_countdown: true,
             hand_focus_mode: true,

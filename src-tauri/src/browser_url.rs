@@ -727,6 +727,11 @@ fn get_foreground_process_id() -> Option<u32> {
 }
 
 #[cfg(target_os = "windows")]
+pub(crate) fn process_name(pid: u32) -> Option<String> {
+    get_process_name(pid)
+}
+
+#[cfg(target_os = "windows")]
 fn get_process_name(pid: u32) -> Option<String> {
     use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ};
     use windows::Win32::System::ProcessStatus::K32GetModuleBaseNameW;

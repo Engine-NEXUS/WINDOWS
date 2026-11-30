@@ -20,6 +20,8 @@
 
 ## Start here
 
+- **Hand Mode (current state, 2026-12-01):** [index of all Hand Mode documents](research/hand-mode/README.md) — what is installed, what to do next, and where each record is.
+
 - **Notification-to-sidebar proposal (2026-10-28):** [platform research](research/notification-to-sidebar/README.md), [detailed phased plan](features/notification-to-sidebar-implementation-plan.md), and [reusable coding prompt](features/notification-to-sidebar-implementation-prompt.md). Planning only; no new UI, runtime or queue change.
 
 - **Detailed work handover (2026-10-28):** [Windows readiness and Voice Lock research, plans, edits, file inventory, test/release history, failures and remaining gates](research/windows-readiness-voice-lock-handover-2026-10-28/README.md). Five linked documents; historical results are source-attributed and no new readiness claim is made.
