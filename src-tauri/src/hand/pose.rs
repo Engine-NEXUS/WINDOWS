@@ -116,7 +116,9 @@ pub const FOUR_SPREAD_MAX: f64 = 1.15;
 pub fn blade_pose(h: &Hand) -> Option<Blade> {
     let f = fingers(h);
     match (f.index, f.middle, f.ring, f.pinky) {
-        (true, true, true, false) => Some(Blade::Three),
+        // A slightly tilted open palm also has three straight fingers: it is the pointing hand, never a gesture.
+        // The gesture needs the pinky clearly folded.
+        (true, true, true, false) if pose(h) != Pose::Palm => Some(Blade::Three),
         (true, true, true, true) if spread(h) < FOUR_SPREAD_MAX => Some(Blade::Four),
         _ => None,
     }

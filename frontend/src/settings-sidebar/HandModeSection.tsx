@@ -7,6 +7,7 @@ type HandKey =
   | "handMousePreview"
   | "handWithGhost"
   | "handSnap"
+  | "handClassicPointer"
   | "handShowCamera"
   | "handGestures"
   | "handGesturesDesktop"
@@ -45,6 +46,13 @@ const ROWS: {
     label: "Magnetic Snap",
     desc: "Smart snapping to nearest buttons and interactive controls.",
     fallback: true,
+  },
+  {
+    key: "handClassicPointer",
+    icon: "🖱️",
+    label: "Classic Pointer Feel",
+    desc: "The earlier, faster pointer. Applies the next time you show three palms.",
+    fallback: false,
   },
   {
     key: "handGestures",

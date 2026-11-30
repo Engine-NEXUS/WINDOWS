@@ -1,5 +1,9 @@
 ﻿# NEXUS — Project Notes
 
+## Hand Mode alignment, first phases (2026-11-30)
+
+Precise pointer by default (gain 1.0 slow, no lead; `handClassicPointer` restores the old feel), capture-time clock, tilted palm no longer switches tabs, snapped clicks keep the cursor, click safety judged at the click point, `SendInput` across all monitors, mode ends when the camera stops. Bench `scripts/hand-bench`: much better jitter and small targets; worse for a click made with no pause and about 36 ms more lag. Tests and 6 mutations pass; **not run in the app**. Open: hover-disarm gesture (owner choice), visible snap, live trial. Record: `docs/changes/210-hand-mode-pointer-alignment-first-phases.md`.
+
 ## In-app test of 202-204; Save deleted API keys (2026-11-26)
 
 **Pitfall, fixed in source:** `save_settings` cleared the Groq/Gemini/Cerebras keychain entry whenever the form's key field was empty (it did so on the owner laptop during this test: **Groq key must be re-added**; any build older than this fix still does it). Also fixed: orb idle watchdog cancelled slow voices after 4 s (Kokoro never spoke; now 30 s while `speechPending`), a cancelled non-streamed answer was still spoken, spoken "stop" did not cancel a reply queued behind the ack. In-app (hidden, quiet, injected text): first answer audio median 871 ms both settings on vs 1476 ms off; the stock ack still delays the answer. Record: `docs/changes/205-in-app-test-of-streaming-and-voice-choice.md`.

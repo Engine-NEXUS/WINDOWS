@@ -330,8 +330,12 @@ mod tests {
         assert!(!ctrl.active());
     }
 
+    /// These two tests drive the process-wide controller: one at a time.
+    static GLOBAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn paused_mirror_matches() {
+        let _one = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
         force_release("test_reset");
         assert!(!paused());
 
@@ -350,6 +354,7 @@ mod tests {
 
     #[test]
     fn defer_log_at_most_once_per_session() {
+        let _one = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
         force_release("test_reset");
         defer_log("test_loop"); // no-op when paused is false
 

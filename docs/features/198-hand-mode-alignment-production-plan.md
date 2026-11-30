@@ -1,6 +1,6 @@
 # 198 — Hand Mode: alignment and production-readiness plan
 
-**Status: PLAN, 2026-11-29. Nothing built, nothing run live.** Evidence, audit and synthetic numbers: [research 03](../research/hand-mode/03-alignment-audit-and-synthetic-bench-2026-11-29.md). This plan narrows and re-orders [feature 150](150-hand-mode-production-refactor-implementation-plan.md) (lifecycle/latency refactor), which stays valid for its H2–H4 safety work; feature 118 stays the interaction record.
+**Status: partly implemented 2026-11-30 (most of A1, A2, A4 and parts of A0, A3, A6 in source; nothing run live): [change 210](../changes/210-hand-mode-pointer-alignment-first-phases.md).** Evidence, audit and synthetic numbers: [research 03](../research/hand-mode/03-alignment-audit-and-synthetic-bench-2026-11-29.md). This plan narrows and re-orders [feature 150](150-hand-mode-production-refactor-implementation-plan.md) (lifecycle/latency refactor), which stays valid for its H2–H4 safety work; feature 118 stays the interaction record.
 
 ## Verdict on current readiness
 

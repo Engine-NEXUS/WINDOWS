@@ -386,7 +386,11 @@ async function boot() {
     void (async () => {
       for (;;) {
         const { value: frame, done } = await reader.read();
-        if (done || !frame) break;
+        if (done || !frame) {
+          // The camera went away (unplugged, taken by the system): end the mode instead of waiting for ever.
+          if (source === "track") invoke("hand_error", { message: "the camera stopped" }).catch(() => {});
+          break;
+        }
         win.track++;
         if (source === "track") recent.cam++;
         try {
