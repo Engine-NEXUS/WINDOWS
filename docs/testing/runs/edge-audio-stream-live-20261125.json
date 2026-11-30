@@ -1,0 +1,294 @@
+{
+  "rows": [
+    {
+      "chars": 37,
+      "first_piece_ms": 225,
+      "pieces": 9,
+      "samples": [
+        76608,
+        76608
+      ],
+      "whole_ms": 270,
+      "words": [
+        6,
+        6
+      ]
+    },
+    {
+      "chars": 37,
+      "first_piece_ms": 178,
+      "pieces": 9,
+      "samples": [
+        76608,
+        76608
+      ],
+      "whole_ms": 313,
+      "words": [
+        6,
+        6
+      ]
+    },
+    {
+      "chars": 37,
+      "first_piece_ms": 166,
+      "pieces": 9,
+      "samples": [
+        76608,
+        76608
+      ],
+      "whole_ms": 229,
+      "words": [
+        6,
+        6
+      ]
+    },
+    {
+      "chars": 37,
+      "first_piece_ms": 225,
+      "pieces": 9,
+      "samples": [
+        76608,
+        76608
+      ],
+      "whole_ms": 227,
+      "words": [
+        6,
+        6
+      ]
+    },
+    {
+      "chars": 37,
+      "first_piece_ms": 188,
+      "pieces": 9,
+      "samples": [
+        76608,
+        76608
+      ],
+      "whole_ms": 245,
+      "words": [
+        6,
+        6
+      ]
+    },
+    {
+      "chars": 68,
+      "first_piece_ms": 187,
+      "pieces": 12,
+      "samples": [
+        106560,
+        106560
+      ],
+      "whole_ms": 374,
+      "words": [
+        12,
+        12
+      ]
+    },
+    {
+      "chars": 68,
+      "first_piece_ms": 137,
+      "pieces": 12,
+      "samples": [
+        106560,
+        106560
+      ],
+      "whole_ms": 365,
+      "words": [
+        12,
+        12
+      ]
+    },
+    {
+      "chars": 68,
+      "first_piece_ms": 377,
+      "pieces": 12,
+      "samples": [
+        106560,
+        106560
+      ],
+      "whole_ms": 241,
+      "words": [
+        12,
+        12
+      ]
+    },
+    {
+      "chars": 68,
+      "first_piece_ms": 341,
+      "pieces": 12,
+      "samples": [
+        106560,
+        106560
+      ],
+      "whole_ms": 240,
+      "words": [
+        12,
+        12
+      ]
+    },
+    {
+      "chars": 68,
+      "first_piece_ms": 336,
+      "pieces": 12,
+      "samples": [
+        106560,
+        106560
+      ],
+      "whole_ms": 330,
+      "words": [
+        12,
+        12
+      ]
+    },
+    {
+      "chars": 111,
+      "first_piece_ms": 198,
+      "pieces": 22,
+      "samples": [
+        202752,
+        202752
+      ],
+      "whole_ms": 725,
+      "words": [
+        19,
+        19
+      ]
+    },
+    {
+      "chars": 111,
+      "first_piece_ms": 221,
+      "pieces": 22,
+      "samples": [
+        202752,
+        202752
+      ],
+      "whole_ms": 405,
+      "words": [
+        19,
+        19
+      ]
+    },
+    {
+      "chars": 111,
+      "first_piece_ms": 184,
+      "pieces": 22,
+      "samples": [
+        202752,
+        202752
+      ],
+      "whole_ms": 650,
+      "words": [
+        19,
+        19
+      ]
+    },
+    {
+      "chars": 111,
+      "first_piece_ms": 138,
+      "pieces": 22,
+      "samples": [
+        202752,
+        202752
+      ],
+      "whole_ms": 343,
+      "words": [
+        19,
+        19
+      ]
+    },
+    {
+      "chars": 111,
+      "first_piece_ms": 139,
+      "pieces": 22,
+      "samples": [
+        202752,
+        202752
+      ],
+      "whole_ms": 379,
+      "words": [
+        19,
+        19
+      ]
+    },
+    {
+      "chars": 61,
+      "first_piece_ms": 155,
+      "pieces": 12,
+      "samples": [
+        105984,
+        105984
+      ],
+      "whole_ms": 409,
+      "words": [
+        10,
+        10
+      ]
+    },
+    {
+      "chars": 61,
+      "first_piece_ms": 160,
+      "pieces": 12,
+      "samples": [
+        105984,
+        105984
+      ],
+      "whole_ms": 362,
+      "words": [
+        10,
+        10
+      ]
+    },
+    {
+      "chars": 61,
+      "first_piece_ms": 309,
+      "pieces": 12,
+      "samples": [
+        105984,
+        105984
+      ],
+      "whole_ms": 416,
+      "words": [
+        10,
+        10
+      ]
+    },
+    {
+      "chars": 61,
+      "first_piece_ms": 189,
+      "pieces": 12,
+      "samples": [
+        105984,
+        105984
+      ],
+      "whole_ms": 624,
+      "words": [
+        10,
+        10
+      ]
+    },
+    {
+      "chars": 61,
+      "first_piece_ms": 300,
+      "pieces": 12,
+      "samples": [
+        105984,
+        105984
+      ],
+      "whole_ms": 253,
+      "words": [
+        10,
+        10
+      ]
+    }
+  ],
+  "summary": {
+    "first_piece_ms": {
+      "median": 189,
+      "p95": 341
+    },
+    "whole_piece_ms": {
+      "median": 362,
+      "p95": 650
+    }
+  }
+}

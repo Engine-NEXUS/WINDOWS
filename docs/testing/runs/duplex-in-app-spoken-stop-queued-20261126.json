@@ -1,0 +1,117 @@
+{
+  "scenarios": {
+    "spoken_stop_during_ack_new": {
+      "patch": {
+        "streamAnswers": true,
+        "edgeAudioStream": true,
+        "voiceProvider": "edge"
+      },
+      "rows": [
+        {
+          "text": "explain in detail, in at least eight sentences, how the internet routes a message across the world",
+          "invoke": "ok",
+          "result_ms": 1021,
+          "result_stream": false,
+          "result_text": "You haven't connected your Google account yet. Please connect it in the NEXUS setup.",
+          "first_audio_ms": 681,
+          "answer_first_audio_ms": null,
+          "pieces": [
+            {
+              "at_ms": 681,
+              "total_ms": 1872,
+              "words": "One moment sir"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 6,
+              "text": "One moment sir."
+            }
+          ],
+          "audio_pieces": 1,
+          "audio_total_ms": 1872,
+          "caption_words": 3,
+          "captions_after_stop": 0,
+          "final_text": null,
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=2"
+            ],
+            "router": [],
+            "errors": [
+              "ERROR wake-word engine stopped: audio device not available after 30 attempts (60s): no input devices available"
+            ]
+          }
+        },
+        {
+          "text": "explain in detail, in at least eight sentences, how the internet routes a message across the world",
+          "invoke": "ok",
+          "result_ms": 1201,
+          "result_stream": false,
+          "result_text": "You haven't connected your Google account yet. Please connect it in the NEXUS setup.",
+          "first_audio_ms": 903,
+          "answer_first_audio_ms": null,
+          "pieces": [
+            {
+              "at_ms": 903,
+              "total_ms": 1872,
+              "words": "One moment sir"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 230,
+              "text": "One moment sir."
+            }
+          ],
+          "audio_pieces": 1,
+          "audio_total_ms": 1872,
+          "caption_words": 3,
+          "captions_after_stop": 0,
+          "final_text": null,
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=4"
+            ],
+            "router": [],
+            "errors": []
+          }
+        },
+        {
+          "text": "explain in detail, in at least eight sentences, how the internet routes a message across the world",
+          "invoke": "ok",
+          "result_ms": 956,
+          "result_stream": false,
+          "result_text": "You haven't connected your Google account yet. Please connect it in the NEXUS setup.",
+          "first_audio_ms": 674,
+          "answer_first_audio_ms": null,
+          "pieces": [
+            {
+              "at_ms": 674,
+              "total_ms": 1872,
+              "words": "Working on it sir"
+            }
+          ],
+          "acks": [
+            {
+              "at_ms": 7,
+              "text": "Working on it sir."
+            }
+          ],
+          "audio_pieces": 1,
+          "audio_total_ms": 1872,
+          "caption_words": 4,
+          "captions_after_stop": 0,
+          "final_text": null,
+          "log": {
+            "tts": [
+              "INFO [TTS] engine=edge voice=en-US-AvaNeural volume=75% req=6"
+            ],
+            "router": [],
+            "errors": []
+          }
+        }
+      ]
+    }
+  }
+}

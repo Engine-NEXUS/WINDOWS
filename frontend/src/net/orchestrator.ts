@@ -20,7 +20,7 @@
 import { replyNeedsInput } from "./replyNeedsInput";
 import { classifyConfirmReply, isConfirmExpired } from "./confirmReply";
 import { useAssistant } from "../store/assistant";
-import { speak, stopTts } from "../audio/ttsPlayer";
+import { userStopCount, speak, stopTts } from "../audio/ttsPlayer";
 import { speechKindForResult } from "../audio/speechArbiter";
 import { decideAfterSpeech } from "./orbVisibility";
 import { useSidebar } from "../sidebar/sidebarStore";
@@ -183,6 +183,8 @@ interface OrchestratorEvent {
   // result
   analysis?: unknown;
   dialog_state?: unknown;
+  /** Feature 195 C1: `text` is only the first clause; the rest is spoken from Rust's clause channel. */
+  stream?: boolean;
   // error
   message?: string;
   // confirm (GitHub destructive operation)
@@ -237,6 +239,25 @@ let currentRequestId: string | null = null;
  * diverge for the whole remaining duration of the reply.
  */
 let pendingSpeechCloseFor: string | null = null;
+
+/** Full texts of streamed answers by request id (feature 195 C1), kept until their speech ends. */
+const finalAnswers = new Map<string, string>();
+
+export function noteFinalAnswer(requestId: string, text: string): void {
+  finalAnswers.set(requestId, text);
+  // A turn whose speech never ended (meeting mode, a dropped turn) must not grow this forever.
+  while (finalAnswers.size > 16) {
+    const oldest = finalAnswers.keys().next().value;
+    if (oldest === undefined) break;
+    finalAnswers.delete(oldest);
+  }
+}
+
+export function takeFinalAnswer(requestId: string): string | undefined {
+  const text = finalAnswers.get(requestId);
+  finalAnswers.delete(requestId);
+  return text;
+}
 let confirmListeningTimer: ReturnType<typeof setTimeout> | null = null;
 let clarificationRequestId: string | null = null;
 let clarificationTimer: ReturnType<typeof setTimeout> | null = null;
@@ -782,8 +803,8 @@ export async function initOrchestratorListener(): Promise<void> {
         store.setState("speaking");
         store.setAwaitingInput(false);
 
-        // Add to transcript
-        if (ev.text) {
+        // Add to transcript (a streamed answer is added whole when `answer:final` arrives)
+        if (ev.text && !ev.stream) {
           store.addAssistantMessage(ev.text);
         }
 
@@ -798,20 +819,26 @@ export async function initOrchestratorListener(): Promise<void> {
           pendingSpeechCloseFor = spokenFor;
           const resultText = ev.text;
           const resultCenter = ev.source_center;
+          const streamed = ev.stream === true;
+          // For a streamed answer the whole text (needed to tell whether it ended in a question) is known
+          // from `answer:final`, which Rust sends before the last clause has finished playing.
+          const spokenTextFor = () => (streamed ? takeFinalAnswer(spokenFor) ?? resultText : resultText);
           const speakResult = () => {
             speak(resultText, () => {
-              finishSpokenResult(spokenFor, { spokenText: resultText });
-            }, { requestId: spokenFor, sourceCenter: resultCenter, kind: speechKindForResult(spokenFor) }).catch((err) => {
+              finishSpokenResult(spokenFor, { spokenText: spokenTextFor() });
+            }, { requestId: spokenFor, sourceCenter: resultCenter, kind: speechKindForResult(spokenFor), stream: streamed }).catch((err) => {
               console.warn("[NEXUS] orchestrator: result TTS failed:", err);
-              finishSpokenResult(spokenFor, { spokenText: resultText });
+              finishSpokenResult(spokenFor, { spokenText: spokenTextFor() });
             });
           };
           // An ack that is already audible finishes first; speaking stops whatever is playing.
           const ackWait = deferredAck.waitMs();
           if (ackWait > 0) {
+            const stopsBefore = userStopCount();
             setTimeout(() => {
-              // A newer turn may have started while the ack played: this result must not cut into it.
-              if (currentRequestId !== spokenFor) {
+              // A newer turn may have started, or the user said stop, while the ack played: this result must
+              // not cut into it or speak after the stop.
+              if (currentRequestId !== spokenFor || userStopCount() !== stopsBefore) {
                 finishSpokenResult(spokenFor);
                 return;
               }
@@ -1017,6 +1044,14 @@ export async function initOrchestratorListener(): Promise<void> {
   // only trustworthy "audio is actually playing now" signal. The frontend's
   // own tts-started (ttsPlayer.playKokoro) fires BEFORE synthesis begins,
   // which is exactly what let a stalled synth look like live speech.
+  // Feature 195 C1: the full text of a streamed answer (every clause that was spoken).
+  await listen<{ requestId?: string; text?: string }>("answer:final", (event) => {
+    const { requestId, text } = event.payload ?? {};
+    if (!requestId || !text) return;
+    noteFinalAnswer(requestId, text);
+    useAssistant.getState().addAssistantMessage(text);
+  });
+
   await listen<{ requestId?: string }>("tts:playback_started", (event) => {
     speechBecameAudible = true;
     const payload = event.payload;

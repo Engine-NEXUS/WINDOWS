@@ -11,15 +11,15 @@ Status: todo, working, waiting for owner, done (above 4 stars with evidence).
 | # | Feature | Now | Stars | Weakest axes | Proved by | Status |
 |---:|---|---:|---:|---|---|---|
 | 1 | Speaker verification / owner check | 41.0% | 2.05 | L 10, I 30, S 50, T 55, B 75 | Owner voice + public impostor clips | working |
-| 2 | Reverse engineer website/app | 48.0% | 2.40 | L 0, I 40, T 65 | Claude (hidden desktop) | todo |
+| 2 | Reverse engineer website/app | 69.2% | 3.46 | L 45, I 55, T 80 | Claude (hidden desktop) + owner voice | waiting for owner |
 | 3 | Focus Mode (Hand Mode load control) | 48.0% | 2.40 | L 0, I 20, T 75 | Owner camera | todo |
 | 4 | GitHub by voice without owner (repo, PR list, PR number search) | 50.5% | 2.52 | L 0, I 30 | Claude (hidden desktop, GitHub sign-in) | todo |
 | 5 | Notification brain: state machine and GitHub Actions / deploy watchers | 50.5% | 2.52 | L 0, I 30 | Claude (test repo) + owner OK to push | todo |
-| 6 | Window theming (solid panels) | 51.5% | 2.58 | L 0, I 60, T 70, S 70 | Claude (hidden desktop) | todo |
+| 6 | Window theming (solid panels) | 55.7% | 2.79 | L 0, I 60, S 78 | Claude (hidden desktop) + owner eyes | waiting for owner |
 | 7 | WhatsApp priority people (read-only) | 52.5% | 2.63 | L 5, I 50, T 65 | Owner phone (WhatsApp pairing) | todo |
 | 8 | Vision-grounded click | 54.2% | 2.71 | L 25, I 40, T 66, S 70 | Claude (hidden desktop) | todo |
 | 9 | Agent watch sidecar (spawn + watch CLIs) | 55.0% | 2.75 | T 30, L 45, I 60, S 70 | Claude (local CLIs) | todo |
-| 10 | Proactive-speech policy | 56.0% | 2.80 | L 10, I 55, T 70 | Claude (quiet mode) | todo |
+| 10 | Proactive-speech policy | 59.6% | 2.98 | L 10, I 55, S 85 | Claude (quiet mode) + owner meeting | waiting for owner |
 | 11 | Leave-by reminders | 56.0% | 2.80 | L 0, I 55 | Owner calendar + Routes key | todo |
 | 12 | Wake-up sound | 57.0% | 2.85 | L 10, I 60, T 65 | Owner ears | todo |
 | 13 | Boot hello / shutdown flow / resume hello | 57.0% | 2.85 | L 25, T 50, I 60, S 70 | Owner reboot | todo |
@@ -32,7 +32,7 @@ Status: todo, working, waiting for owner, done (above 4 stars with evidence).
 | 20 | Installer / release pipeline | 61.8% | 3.09 | I 50, T 55, L 55, S 65 | Claude (Windows Sandbox) | todo |
 | 21 | Boot briefing + resume points | 63.1% | 3.16 | L 25, I 60, T 78 | Owner reboot | todo |
 | 22 | Session snapshot / restore | 63.5% | 3.17 | L 20, I 60 | Owner reboot | todo |
-| 23 | Screen analysis / narrated tour | 64.2% | 3.21 | L 30, I 55, S 78 | Claude (hidden desktop) + owner ears | todo |
+| 23 | Screen analysis / narrated tour | 66.7% | 3.33 | L 30, I 55, S 84 | Claude (hidden desktop) + owner ears | waiting for owner |
 | 24 | Overnight record + morning briefing | 64.8% | 3.24 | L 20, I 60 | Owner overnight run | todo |
 | 25 | Live mode: WhatsApp / browser flows | 65.3% | 3.26 | L 45, I 45, T 75 | Claude (hidden desktop) + owner phone | todo |
 | 26 | Timetable from an image + reminders | 65.5% | 3.27 | L 45, I 60, T 65 | Claude (quiet mode) | todo |
@@ -53,7 +53,7 @@ Status: todo, working, waiting for owner, done (above 4 stars with evidence).
 | 41 | Ghost mode (voice drives the PC) | 72.0% | 3.60 | I 55, L 60, T 65 | Owner voice | todo |
 | 42 | Mishearing normaliser + learned corrections | 72.0% | 3.60 | L 55, I 62, T 75, S 75 | Claude (held-out set) | todo |
 | 43 | Local STT fallback (Moonshine) | 72.5% | 3.63 | L 60, T 70, S 75, I 75 | Claude (offline run, recorded clips) | todo |
-| 44 | Maps / Places / Directions | 72.7% | 3.64 | L 55, I 68, T 75 | Claude (quiet mode, API keys) | todo |
+| 44 | Maps / Places / Directions | 77.8% | 3.89 | L 60, I 74, T 85 | Claude (quiet mode, API keys) + owner voice | waiting for owner |
 | 45 | Voice personas + offline twin swap | 73.8% | 3.69 | L 55, I 70, T 75 | Claude (quiet mode) + owner ears | todo |
 | 46 | Agent hooks (Claude, Codex, Antigravity, Cursor, Gemini, OpenCode, Aider, Devin, Windsurf, Kilo, Copilot) | 74.0% | 3.70 | L 40, I 70 | Claude (local CLIs) | todo |
 | 47 | TTS volume lease / restore | 74.5% | 3.73 | L 55, T 70, I 75 | Claude (quiet off, volume probe) | todo |

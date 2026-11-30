@@ -44,8 +44,24 @@ import {
   finishSpokenResult,
   getCurrentRequestId,
   hideOrbAfterSpeech,
+  noteFinalAnswer,
   processViaOrchestrator,
+  takeFinalAnswer,
 } from "./orchestrator";
+
+describe("streamed answer final text (feature 195 C1)", () => {
+  it("is handed out once per request", () => {
+    noteFinalAnswer("req-a", "Paris is the capital. Want more?");
+    expect(takeFinalAnswer("req-a")).toBe("Paris is the capital. Want more?");
+    expect(takeFinalAnswer("req-a")).toBeUndefined();
+  });
+
+  it("keeps only the most recent answers when speech never ended", () => {
+    for (let i = 0; i < 20; i++) noteFinalAnswer(`req-${i}`, `text ${i}`);
+    expect(takeFinalAnswer("req-0")).toBeUndefined();
+    expect(takeFinalAnswer("req-19")).toBe("text 19");
+  });
+});
 
 describe("finishSpokenResult (result → done → idle handshake)", () => {
   beforeEach(() => {

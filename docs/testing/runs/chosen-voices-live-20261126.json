@@ -1,0 +1,60 @@
+{
+  "ElevenLabs": {
+    "error": "the API key was refused",
+    "ms": 253
+  },
+  "OpenAI": {
+    "error": "the API key was refused",
+    "ms": 799
+  },
+  "groq": [
+    {
+      "audio_ms": null,
+      "edge_whole_ms": 862,
+      "error": "HTTP 400: {\"error\":{\"message\":\"The model `canopylabs/orpheus-v1-english` requires terms acceptance. Please have the org admin accept the terms at https://console.groq.com",
+      "ms": 86,
+      "ok": false,
+      "text": "The capital of Australia is Canberra."
+    },
+    {
+      "audio_ms": null,
+      "edge_whole_ms": 538,
+      "error": "HTTP 400: {\"error\":{\"message\":\"The model `canopylabs/orpheus-v1-english` requires terms acceptance. Please have the org admin accept the terms at https://console.groq.com",
+      "ms": 29,
+      "ok": false,
+      "text": "The capital of Australia is Canberra."
+    },
+    {
+      "audio_ms": null,
+      "edge_whole_ms": 345,
+      "error": "HTTP 400: {\"error\":{\"message\":\"The model `canopylabs/orpheus-v1-english` requires terms acceptance. Please have the org admin accept the terms at https://console.groq.com",
+      "ms": 28,
+      "ok": false,
+      "text": "The capital of Australia is Canberra."
+    },
+    {
+      "audio_ms": null,
+      "edge_whole_ms": 591,
+      "error": "HTTP 400: {\"error\":{\"message\":\"The model `canopylabs/orpheus-v1-english` requires terms acceptance. Please have the org admin accept the terms at https://console.groq.com",
+      "ms": 34,
+      "ok": false,
+      "text": "Cats purr by contracting the muscles in their larynx."
+    },
+    {
+      "audio_ms": null,
+      "edge_whole_ms": 316,
+      "error": "HTTP 400: {\"error\":{\"message\":\"The model `canopylabs/orpheus-v1-english` requires terms acceptance. Please have the org admin accept the terms at https://console.groq.com",
+      "ms": 30,
+      "ok": false,
+      "text": "Cats purr by contracting the muscles in their larynx."
+    },
+    {
+      "audio_ms": null,
+      "edge_whole_ms": 599,
+      "error": "HTTP 400: {\"error\":{\"message\":\"The model `canopylabs/orpheus-v1-english` requires terms acceptance. Please have the org admin accept the terms at https://console.groq.com",
+      "ms": 29,
+      "ok": false,
+      "text": "Cats purr by contracting the muscles in their larynx."
+    }
+  ]
+}

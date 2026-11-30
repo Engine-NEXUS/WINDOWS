@@ -41,9 +41,12 @@ const CHATS_PER_POLL: usize = 20;
 /// New contacts examined per poll (each costs one `list_messages` call).
 const MAX_BOOTSTRAP_PER_POLL: usize = 6;
 const SAMPLE_MESSAGES: usize = 50;
-pub const ACTIVE_POLL_SECS: u64 = 45;
+/// Poll interval while someone is at the PC. (It was 45 s on a 30 s tick, which behaved as about 60 s.)
+pub const ACTIVE_POLL_SECS: u64 = 15;
 pub const IDLE_POLL_SECS: u64 = 5 * 60;
 pub const DOWN_POLL_SECS: u64 = 5 * 60;
+/// How often the loop wakes to see whether a poll is due.
+pub const TICK_SECS: u64 = 5;
 /// "Read that message" works for an alert this recent.
 const LAST_ALERT_WINDOW: Duration = Duration::from_secs(30 * 60);
 
@@ -737,10 +740,15 @@ pub fn start<R: Runtime>(app: AppHandle<R>) {
             .unwrap_or_default();
         let mut next_due = Instant::now();
         loop {
-            tokio::time::sleep(Duration::from_secs(30)).await;
+            tokio::time::sleep(Duration::from_secs(TICK_SECS)).await;
+            // Nothing is due yet: skip before any file or network work (the tick is short).
+            if Instant::now() < next_due {
+                continue;
+            }
             let Ok(dir) = app.path().app_data_dir() else { continue };
             // Off by default until the read-receipt check has been done.
-            if !super::enabled(&dir) || !super::flag(&dir, "memcoreWhatsapp", false) || Instant::now() < next_due {
+            if !super::enabled(&dir) || !super::flag(&dir, "memcoreWhatsapp", false) {
+                next_due = Instant::now() + Duration::from_secs(30);
                 continue;
             }
             if !matches!(mcp_client::query_pairing_status(&client).await, PairingState::Ready) {
@@ -753,7 +761,7 @@ pub fn start<R: Runtime>(app: AppHandle<R>) {
             };
             let bridge = McpBridge::connect(&client).await;
             let now = chrono::Utc::now().timestamp();
-            let active = super::resume::user_idle_secs().map(|s| s < 300).unwrap_or(true);
+            let active = crate::proactive_policy::someone_is_here();
             match poll_once(&store, &bridge, now).await {
                 Ok(alerts) => {
                     if !alerts.is_empty() {

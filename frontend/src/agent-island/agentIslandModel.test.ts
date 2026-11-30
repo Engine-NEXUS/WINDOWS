@@ -3,6 +3,8 @@ import {
   answersJson,
   asMode,
   asSnapshot,
+  chipSummary,
+  sessionKeyFor,
   defaultTab,
   elapsedLabel,
   EMPTY,
@@ -161,5 +163,36 @@ describe("steps, edits and focus", () => {
     expect(focusSession(withSteps, null)?.agent).toBe("codex");
     expect(focusSession(withSteps, "gone")?.agent).toBe("codex");
     expect(focusSession(EMPTY, null)).toBeNull();
+  });
+});
+
+describe("per-icon hover", () => {
+  const snap = asSnapshot({
+    running: 3,
+    atMs: 100_000,
+    sessions: [
+      session("claude", "working", { key: "c1", tool: "Edit", folder: "zync", startedMs: 40_000, label: "Claude Code" }),
+      session("claude", "waiting", { key: "c2", folder: "nexus", startedMs: 90_000, label: "Claude Code" }),
+      session("antigravity", "thinking", { key: "a1", folder: null, startedMs: 70_000, label: "Antigravity" }),
+    ],
+    approvals: [{ id: 1, agent: "claude", label: "Claude Code", tool: "Bash", summary: "ls", question: null, requestedMs: 1, deadlineMs: 2 }],
+  });
+
+  it("each icon describes only its own agent", () => {
+    const c = chipSummary(snap, "claude", 100_000);
+    const a = chipSummary(snap, "antigravity", 100_000);
+    expect(c).toContain("Claude Code");
+    expect(c).toContain("Running Edit · zync · 1m 00s");
+    expect(c).toContain("Waiting for you · nexus");
+    expect(c).toContain("1 permission request is waiting for you");
+    expect(a).toBe("Antigravity\nThinking · 30s");
+    expect(a).not.toContain("Claude");
+  });
+
+  it("opens the full island on the hovered agent's most urgent session", () => {
+    expect(sessionKeyFor(snap, "claude")).toBe("c2");
+    expect(sessionKeyFor(snap, "antigravity")).toBe("a1");
+    expect(sessionKeyFor(snap, "codex")).toBeNull();
+    expect(sessionKeyFor(snap, null)).toBeNull();
   });
 });

@@ -3750,6 +3750,7 @@ dependencies = [
  "serde_yaml",
  "sha2",
  "sonora",
+ "symphonia",
  "sysinfo",
  "tauri",
  "tauri-build",

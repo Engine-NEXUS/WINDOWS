@@ -217,6 +217,11 @@ html, body {
   margin-top: 2px;
 }
 
+/* A choice that will not take effect yet (e.g. a voice without its API key). */
+.setting-desc--warn {
+  color: var(--nx-warning);
+}
+
 .setting-control {
   flex: 1;
   display: flex;

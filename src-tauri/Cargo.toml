@@ -123,6 +123,9 @@ ort = "=2.0.0-rc.12"
 # English G2P for Kokoro TTS (MIT). default-features=false drops the espeak fallback => no GPL espeak-ng.
 misaki-rs = { version = "0.6", default-features = false }
 rodio = "0.19"
+# Incremental MP3 decode of the Edge voice as its audio arrives (docs/features/195, change 203). Already a locked
+# transitive dependency of rodio (same version, mp3 only), so this adds no new download.
+symphonia = { version = "0.5.4", default-features = false, features = ["mp3"] }
 
 # Live-caption WebSocket client (plan Phase 4) — connects to the local STT
 # server's /stream endpoint. Both are already locked transitive deps of

@@ -305,6 +305,11 @@ impl Engine {
 
     /// Re-evaluate everything pending. At most ONE line is spoken per tick (no pile-ups); cards are
     /// reported for every alert that gave up waiting.
+    /// Is an alert with this id still waiting for its turn to speak?
+    pub fn is_pending(&self, id: &str) -> bool {
+        self.pending.iter().any(|p| p.alert.id == id)
+    }
+
     pub fn tick(&mut self, now_ms: u64, s: &Signals, cfg: &Config) -> Vec<Action> {
         self.accrue(now_ms, s);
         self.run(now_ms, s, cfg)
@@ -519,6 +524,7 @@ fn execute<R: Runtime>(app: &AppHandle<R>, actions: Vec<Action>) {
     for a in actions {
         match a {
             Action::Card { id, reason } => {
+                release_prerendered(app, &id);
                 tracing::info!("proactive: '{id}' not spoken ({reason}) — stays as a card");
                 let _ = app.emit("proactive:card", serde_json::json!({ "id": id, "reason": reason }));
             }
@@ -564,6 +570,13 @@ fn execute<R: Runtime>(app: &AppHandle<R>, actions: Vec<Action>) {
                     );
                     crate::orchestrator::speak_line(&app2, line, &req);
                     on_spoken(&id);
+                    // the audio was heard (or is being played from memory right now): the cache entry is not needed after this
+                    // turn; free it a little later so the playback that is starting is never cut off
+                    let (app3, id3) = (app2.clone(), id.clone());
+                    tauri::async_runtime::spawn(async move {
+                        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                        release_prerendered(&app3, &id3);
+                    });
                     // A spoken mail alert is "told": the next briefing must not repeat it.
                     if id.starts_with("mail_") {
                         if let Ok(dir) = tauri::Manager::path(&app2).app_data_dir() {
@@ -603,20 +616,61 @@ pub fn submit_event<R: Runtime>(
 ) {
     let sig = collect_signals(app);
     let cfg = read_cfg(app);
-    let actions = {
+    let held = (id.clone(), text.clone());
+    let (actions, is_held) = {
         let Ok(mut g) = ENGINE.lock() else { return };
-        g.get_or_insert_with(Engine::new)
-            .submit(Alert { id, text, urgency, event_key }, now_ms(), &sig, &cfg)
+        let e = g.get_or_insert_with(Engine::new);
+        let actions = e.submit(Alert { id, text, urgency, event_key }, now_ms(), &sig, &cfg);
+        let is_held = e.is_pending(&held.0);
+        (actions, is_held)
     };
     execute(app, actions);
+    // A held alert will speak later, after the user is idle: render its audio now so it starts at once then.
+    if is_held && urgency != AlertUrgency::Low {
+        prerender_held(app, held.0, held.1);
+    }
 }
 
-/// Background ticker: re-evaluates deferred alerts every 2 s (cheap no-op when nothing is pending).
+/// Render a held alert's audio in the background (memory only, bounded by `alert_prerender`).
+fn prerender_held<R: Runtime>(app: &AppHandle<R>, id: String, text: String) {
+    let crate::alert_prerender::Admission::Keep { evict } = crate::alert_prerender::admit(&id, &text) else { return };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Some(old) = evict {
+            crate::tts::forget_line(&app, &old).await;
+        }
+        if !crate::tts::prepare_private_line(&app, &text).await {
+            // nothing was rendered (cloud voice down or slow): do not keep a slot for it
+            crate::alert_prerender::release(&id);
+        }
+    });
+}
+
+/// The alert is done (spoken or shown as a card): free its pre-rendered audio.
+fn release_prerendered<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    if let Some(text) = crate::alert_prerender::release(id) {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move { crate::tts::forget_line(&app, &text).await });
+    }
+}
+
+/// Pure: how long the ticker sleeps. While something is waiting to speak it looks twice a second, so a held alert is
+/// heard within half a second of the policy allowing it (a flat 2 s added 1 s on average); idle, it stays at 2 s.
+pub fn ticker_sleep_ms(pending: usize) -> u64 {
+    if pending > 0 {
+        500
+    } else {
+        2_000
+    }
+}
+
+/// Background ticker: re-evaluates deferred alerts (see `ticker_sleep_ms`; a cheap no-op when nothing is pending).
 pub fn start_ticker<R: Runtime>(app: AppHandle<R>) {
     tauri::async_runtime::spawn(async move {
+        let mut pending = 0usize;
         loop {
-            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-            let pending = ENGINE.lock().ok().and_then(|g| g.as_ref().map(|e| e.pending_len())).unwrap_or(0);
+            tokio::time::sleep(std::time::Duration::from_millis(ticker_sleep_ms(pending))).await;
+            pending = ENGINE.lock().ok().and_then(|g| g.as_ref().map(|e| e.pending_len())).unwrap_or(0);
             if pending == 0 {
                 continue;
             }
@@ -647,6 +701,30 @@ pub fn proactive_snooze(minutes: Option<u64>) -> Result<u64, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_ticker_looks_often_only_while_something_waits() {
+        assert_eq!(ticker_sleep_ms(0), 2_000);
+        assert_eq!(ticker_sleep_ms(1), 500);
+        assert_eq!(ticker_sleep_ms(40), 500);
+    }
+
+    #[test]
+    fn a_held_alert_is_pending_until_it_leaves_the_queue() {
+        let mut e = Engine::new();
+        let working = Signals { working: true, ..quiet() };
+        // a High alert while the user is working is held (see high_waits_for_working_only_up_to_its_ceiling)
+        assert!(e.submit(alert("h", AlertUrgency::High), 0, &working, &CFG).is_empty());
+        assert!(e.is_pending("h"), "held, so its audio is worth rendering ahead");
+        assert!(!e.is_pending("never-submitted"));
+        // past its ceiling it speaks and leaves the queue
+        assert_eq!(speaks(&e.tick(61_000, &working, &CFG)), vec!["h"]);
+        assert!(!e.is_pending("h"));
+        // an alert that speaks at once was never pending
+        let mut e2 = Engine::new();
+        assert_eq!(speaks(&e2.submit(alert("m", AlertUrgency::Medium), 0, &quiet(), &CFG)), vec!["m"]);
+        assert!(!e2.is_pending("m"));
+    }
 
     fn alert(id: &str, u: AlertUrgency) -> Alert {
         Alert { id: id.into(), text: format!("text of {id}"), urgency: u, event_key: None }

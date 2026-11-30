@@ -448,6 +448,11 @@ fn enforce_butler_address<R: Runtime>(app: &AppHandle<R>, payload: &mut serde_js
 
 /// Emit an orchestrator event to the frontend.
 pub(crate) fn emit<R: Runtime>(app: &AppHandle<R>, event: &OrchestratorEvent) {
+    emit_with(app, event, None);
+}
+
+/// `emit` with one extra top-level field on the payload (the streamed-answer `stream: true` flag).
+fn emit_with<R: Runtime>(app: &AppHandle<R>, event: &OrchestratorEvent, extra: Option<(&str, serde_json::Value)>) {
     if matches!(event, OrchestratorEvent::Result { .. }) {
         crate::latency::mark(crate::latency::Stage::Answer);
     }
@@ -473,6 +478,9 @@ pub(crate) fn emit<R: Runtime>(app: &AppHandle<R>, event: &OrchestratorEvent) {
                 mark_last_turn_executed(id);
             }
         }
+    }
+    if let (Some((key, value)), Some(object)) = (extra, payload.as_object_mut()) {
+        object.insert(key.to_string(), value);
     }
     let _ = app.emit("orchestrator:event", payload);
     tracing::debug!("orchestrator: emitted {:?}", event);
@@ -1153,7 +1161,13 @@ async fn process_transcript_inner<R: Runtime>(
             AdminCommand::BeginSession => if captured.is_none() {
                 "I need a fresh microphone capture before starting Administrator verification.".to_string()
             } else {
-                "Administrator verification is not available on this device yet. Both voice and face must be enrolled and verified before I can open a session.".to_string()
+                use crate::admin_ceremony::Outcome;
+                let session = turn_context.as_ref().map(|t| t.session).unwrap_or(0);
+                match crate::admin_ceremony::begin(&app, session) {
+                    Outcome::Welcome => "Welcome, Administrator.".to_string(),
+                    Outcome::NotSetUp => "Administrator verification is not available on this device yet. Both voice and face must be enrolled and verified before I can open a session.".to_string(),
+                    Outcome::Refused | Outcome::Locked => "Not recognised.".to_string(),
+                }
             },
             AdminCommand::EndSession => {
                 let was_active = crate::admin_privilege::session_active();
@@ -2780,6 +2794,37 @@ async fn process_transcript_inner<R: Runtime>(
                 (ParsedIntent::AnalyseRepo { .. }, Some((o, r))) => Some(crate::repo_review::grounded_review(&app, &o, &r).await),
                 _ => None,
             };
+            // Feature 195 C1: a plain chat answer is spoken while the model writes it (setting `streamAnswers`).
+            if grounded.is_none() {
+                match try_stream_answer(
+                    &app,
+                    &worker_transcript,
+                    dialog_context.clone(),
+                    &request_id,
+                    &cancel_flag,
+                    &turn,
+                    crate::intent_parser::intent_to_label(&intent),
+                )
+                .await
+                {
+                    StreamedTurn::Streamed(text) => {
+                        println!(
+                            "[SUB-PROC] SubCenter Knowledge streamed response ({} chars, request_id={})",
+                            text.len(),
+                            request_id
+                        );
+                        clear_active_request(&request_id);
+                        return Ok(ProcessResult { request_id, subsystem, handled_locally: false });
+                    }
+                    StreamedTurn::Cancelled => {
+                        emit(&app, &OrchestratorEvent::Loading { visible: false, request_id: request_id.clone() });
+                        crate::center::direct_ui(&app, crate::center::UiDirective::LoadingEnd(request_id.clone()));
+                        clear_active_request(&request_id);
+                        return Ok(ProcessResult { request_id, subsystem, handled_locally: false });
+                    }
+                    StreamedTurn::NotStreamed => {}
+                }
+            }
             let result = match grounded {
                 Some(Ok(text)) => Ok((text, None, None)),
                 other => {
@@ -2834,6 +2879,15 @@ async fn process_transcript_inner<R: Runtime>(
                 },
             );
             crate::center::direct_ui(&app, crate::center::UiDirective::LoadingEnd(request_id.clone()));
+
+            // Cancelled while the answer was being fetched (Ctrl+Space, barge-in): drop it. Emitting the
+            // Result now would speak the old question's answer after the user stopped it (live 2026-11-26:
+            // "Here is the response in the sidebar, sir." played after the cancel).
+            if is_cancelled(&cancel_flag) {
+                println!("[SUB-PROC] SubCenter Knowledge answer dropped: turn cancelled (request_id={request_id})");
+                clear_active_request(&request_id);
+                return Ok(ProcessResult { request_id, subsystem, handled_locally: false });
+            }
 
             match result {
                 Ok((text, analysis, dialog_state)) => {
@@ -3717,21 +3771,15 @@ async fn dispatch_to_worker<R: Runtime>(
     .map(|(text, a, b)| (crate::memcore::names::unredact(&text, &roster), a, b))
 }
 
-async fn dispatch_to_worker_inner<R: Runtime>(
-app: AppHandle<R>,
-transcript: String,
-dialog_context: Option<serde_json::Value>,
-request_id: String,
-cancel_flag: Arc<AtomicBool>,
-turn: &crate::center::TurnContext,
-intent_label: &str,
-counsel: bool,
-) -> Result<(String, Option<serde_json::Value>, Option<serde_json::Value>), String> {
-    // Redact PII before the transcript leaves the device.
-    let transcript = crate::pii_filter::sanitize(&transcript);
-    let transcript = transcript.as_str();
-    // Enrich dialog context with persistent facts plus the coordinated
-    // conversation brief and high-signal recent turns.
+/// The dialog context a cloud request carries: the caller's context plus the counsel / friend-tone contracts,
+/// persistent facts, the coordinated conversation brief and high-signal recent turns. Logs what is about to
+/// leave the device and how long assembling it took (`mem Nms` on the `[LAT]` line).
+fn cloud_dialog_context<R: Runtime>(
+    app: &AppHandle<R>,
+    transcript: &str,
+    dialog_context: Option<serde_json::Value>,
+    counsel: bool,
+) -> Option<serde_json::Value> {
     let mut dialog_context = dialog_context;
     let mem_started = std::time::Instant::now();
     if let Ok(dir) = app.path().app_data_dir() {
@@ -3744,7 +3792,7 @@ counsel: bool,
         }
         // Friend tone (F0): same channel — 9Router replies shift tone.
         // Worker path uses explicit task.persona (injected at payload).
-        if crate::persona::is_friend(&crate::commands::read_persona_mode(&app)) {
+        if crate::persona::is_friend(&crate::commands::read_persona_mode(app)) {
             parts.push(FRIEND_TONE.to_string());
         }
         if let Some(mem) = crate::memory::get_memory_context(&dir, transcript) {
@@ -3763,22 +3811,156 @@ counsel: bool,
             dialog_context = Some(ctx);
         }
     }
-    // How long assembling the memory context took (shown as `mem Nms` on the [LAT] line).
     crate::latency::record_mem(mem_started.elapsed());
+    dialog_context
+}
+
+/// How a streamed-answer attempt ended (docs/features/195 C1).
+pub(crate) enum StreamedTurn {
+    /// Not eligible, or no provider produced a single clause: nothing was emitted, use the normal path.
+    NotStreamed,
+    /// The answer was spoken while it was written; the `Result` (with `stream: true`) and `answer:final`
+    /// were emitted and the turn was recorded. Carries the full answer text.
+    Streamed(String),
+    /// The turn was cancelled before anything was emitted.
+    Cancelled,
+}
+
+/// Is this turn one whose answer may be streamed into speech? Pure apart from the inputs.
+pub(crate) fn stream_eligible(enabled: bool, transcript: &str, intent_label: &str, names_masked: bool) -> bool {
+    enabled
+        && !names_masked // clauses would be spoken with "Person A" placeholders
+        && crate::router::can_route(transcript)
+        && !is_repo_analysis_label(intent_label)
+        && crate::howto::howto_topic(transcript).is_none() // how-tos go to the sidebar as a whole
+}
+
+/// C1: speak a chat answer clause by clause while the model is still writing it. The first clause goes out as
+/// the turn's `Result` (flag `stream: true`); the frontend's `speak_text(stream=true)` then pulls the rest
+/// from `tts::open_answer_stream`. A barge-in stops playback, which closes the clause channel, which stops the
+/// model stream.
+pub(crate) async fn try_stream_answer<R: Runtime>(
+    app: &AppHandle<R>,
+    transcript: &str,
+    dialog_context: Option<serde_json::Value>,
+    request_id: &str,
+    cancel_flag: &Arc<AtomicBool>,
+    turn: &crate::center::TurnContext,
+    intent_label: &str,
+) -> StreamedTurn {
+    let names_masked = app
+        .path()
+        .app_data_dir()
+        .ok()
+        .map(|dir| crate::memcore::names::enabled(&dir) && !crate::memcore::names::roster(&dir).is_empty())
+        .unwrap_or(false);
+    if !stream_eligible(crate::commands::read_stream_answers(app), transcript, intent_label, names_masked) {
+        return StreamedTurn::NotStreamed;
+    }
+    let keys = crate::router::read_provider_keys(app);
+    if keys.groq.is_empty() && keys.gemini.is_empty() && keys.cerebras.is_empty() {
+        return StreamedTurn::NotStreamed;
+    }
+    let transcript = crate::pii_filter::sanitize(transcript);
+    let ctx = cloud_dialog_context(app, &transcript, dialog_context, false);
+    // the shared client: the provider connection is reused (and was warmed when the wake word fired)
+    let client = crate::router::shared_client();
+    let (router_tx, mut router_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let stop = cancel_flag.clone();
+    let question = transcript.clone();
+    let task = tauri::async_runtime::spawn(async move {
+        crate::router::stream_question(&question, ctx.as_ref(), &keys, client, router_tx, &stop).await
+    });
+    let Some(first) = router_rx.recv().await else {
+        // The stream task ended without a clause (every provider failed or nothing speakable).
+        let _ = task.await;
+        if is_cancelled(cancel_flag) {
+            return StreamedTurn::Cancelled;
+        }
+        tracing::info!("9router: nothing streamed for {request_id}, using the normal path");
+        return StreamedTurn::NotStreamed;
+    };
+    if is_cancelled(cancel_flag) {
+        return StreamedTurn::Cancelled;
+    }
+    crate::latency::note_streamed();
+    let tts_tx = crate::tts::open_answer_stream(request_id);
+    emit(app, &OrchestratorEvent::Loading { visible: false, request_id: request_id.to_string() });
+    crate::center::direct_ui(app, crate::center::UiDirective::LoadingEnd(request_id.to_string()));
+    emit_with(
+        app,
+        &OrchestratorEvent::Result {
+            text: first.clone(),
+            request_id: request_id.to_string(),
+            analysis: None,
+            dialog_state: None,
+        },
+        Some(("stream", serde_json::Value::Bool(true))),
+    );
+    let mut spoken = vec![first];
+    while let Some(clause) = router_rx.recv().await {
+        spoken.push(clause.clone());
+        if tts_tx.send(clause).is_err() {
+            break; // playback stopped (barge-in): dropping router_rx stops the model stream
+        }
+    }
+    drop(router_rx);
+    drop(tts_tx); // the speaker finishes after the last clause
+    let answer = task.await.ok().flatten();
+    let spoken_text = spoken.join(" ");
+    let full = answer
+        .as_ref()
+        .map(|a| a.text.clone())
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| spoken_text.clone());
+    if let Some(a) = &answer {
+        println!(
+            "[SUB-PROC] streamed answer via {} {}: {} clauses, first after {}ms{}",
+            a.provider.name(),
+            a.model,
+            a.clauses.len(),
+            a.first_clause_ms,
+            if a.truncated { " (stream ended early)" } else { "" }
+        );
+    }
+    let _ = app.emit(
+        "answer:final",
+        serde_json::json!({ "requestId": request_id, "text": spoken_text }),
+    );
+    record_worker_turn(
+        app,
+        &transcript,
+        &full,
+        None,
+        turn,
+        intent_label,
+        crate::conversation::ConversationOutcome::Completed,
+        Vec::new(),
+    );
+    StreamedTurn::Streamed(full)
+}
+
+async fn dispatch_to_worker_inner<R: Runtime>(
+app: AppHandle<R>,
+transcript: String,
+dialog_context: Option<serde_json::Value>,
+request_id: String,
+cancel_flag: Arc<AtomicBool>,
+turn: &crate::center::TurnContext,
+intent_label: &str,
+counsel: bool,
+) -> Result<(String, Option<serde_json::Value>, Option<serde_json::Value>), String> {
+    // Redact PII before the transcript leaves the device.
+    let transcript = crate::pii_filter::sanitize(&transcript);
+    let transcript = transcript.as_str();
+    let dialog_context = cloud_dialog_context(&app, transcript, dialog_context, counsel);
     // ─── 9Router fast path ──────────────────────────────────────────────
     // Try local → free cloud providers first. This bypasses the Worker
     // entirely for general questions, cutting latency from ~2s to ~242ms.
     if crate::router::can_route(&transcript) && !is_repo_analysis_label(intent_label) {
         let keys = crate::router::read_provider_keys(&app);
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(20))
-            // Timeout ladder: the fast path must fail fast (≤5 s connect,
-            // was 10) so a dead network doesn't stack a 20 s 9Router wait
-            // on top of the Worker attempt below — that combo was the
-            // ~55 s silent stretch observed on the voice lane.
-            .connect_timeout(Duration::from_secs(5))
-            .build()
-            .map_err(|e| format!("9router http client: {e}"))?;
+        // one shared client: the TLS connection to the provider is reused (and was opened when the wake word fired)
+        let client = crate::router::shared_client();
 
         tracing::info!(
             "9router: trying fast path for request {} (transcript: {:?})",
@@ -3790,7 +3972,7 @@ counsel: bool,
             &transcript,
             dialog_context.as_ref(),
             &keys,
-            &client,
+            client,
         )
         .await
         {
@@ -11322,6 +11504,16 @@ pub fn hide_loading_for<R: Runtime>(app: &AppHandle<R>, request_id: &str) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_plain_chat_answers_are_streamed() {
+        use super::stream_eligible;
+        assert!(stream_eligible(true, "what is the capital of france", "unknown", false));
+        assert!(!stream_eligible(false, "what is the capital of france", "unknown", false), "setting off");
+        assert!(!stream_eligible(true, "what is the capital of france", "unknown", true), "names would be masked");
+        assert!(!stream_eligible(true, "analyse pr 12 in zync", "analyse_pr", false), "repo analysis uses the Worker");
+        assert!(!stream_eligible(true, "tell me about servx", "analyse_repo", false));
+    }
+
     #[tokio::test]
     async fn native_local_adapter_executes_once_and_propagates_result() {
         let calls = std::cell::Cell::new(0);
@@ -11886,6 +12078,26 @@ mod tests {
     fn test_request_id_is_short() {
         let id = new_request_id();
         assert!(id.len() <= 12);
+    }
+
+    /// Every acknowledgement that names nothing variable must be in the pre-rendered set; otherwise the ack waits for
+    /// the cloud voice (~1-2 s) on the turn itself.
+    #[test]
+    fn every_fixed_ack_is_pre_rendered() {
+        let cached = |phrase: &str| {
+            let bare = phrase.trim_end_matches('.');
+            crate::tts::CACHED_PHRASES.iter().any(|c| c.eq_ignore_ascii_case(bare))
+        };
+        for p in ACK_PHRASES {
+            assert!(cached(p), "generic ack not pre-rendered: {p}");
+        }
+        let mut fixed = vec![ack_for(&ParsedIntent::OpenCodeRabbitHub)];
+        for sub in ["feed", "pull_requests", "open", "issues", "organizations", "repos", "starred", "anything-else"] {
+            fixed.push(ack_for(&ParsedIntent::OpenGitHubDashboard { subpage: sub.to_string() }));
+        }
+        for p in fixed {
+            assert!(cached(&p), "fixed ack not pre-rendered: {p}");
+        }
     }
 
     #[test]

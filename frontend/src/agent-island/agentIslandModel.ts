@@ -227,6 +227,29 @@ export function pillLogos(s: Snapshot): PillLogo[] {
   return [...byAgent.values()];
 }
 
+/** The hover text for one agent's icon: its own state, what it is doing, where, for how long, and how many of its
+ *  permission requests wait. One line per session of that agent, so two Claude windows read separately. */
+export function chipSummary(s: Snapshot, agent: string, now: number): string {
+  const mine = s.sessions.filter((x) => x.agent === agent);
+  const asks = s.approvals.filter((a) => a.agent === agent).length;
+  const label = mine[0]?.label ?? s.approvals.find((a) => a.agent === agent)?.label ?? agent;
+  const lines = mine.map((x) => {
+    const parts = [stateWord(x.state, x.tool)];
+    if (x.folder) parts.push(x.folder);
+    parts.push(x.state === "done" ? (x.failed ? "ended with an error" : "finished") : elapsedLabel(now - x.startedMs));
+    return parts.join(" · ");
+  });
+  if (asks > 0) lines.push(asks === 1 ? "1 permission request is waiting for you" : `${asks} permission requests are waiting for you`);
+  return [label, ...lines].join("\n");
+}
+
+/** The session to open the full island on when the cursor came from this agent's icon: its most urgent one. */
+export function sessionKeyFor(s: Snapshot, agent: string | null): string | null {
+  if (!agent) return null;
+  const mine: Snapshot = { ...s, sessions: s.sessions.filter((x) => x.agent === agent) };
+  return focusSession(mine, null)?.key ?? null;
+}
+
 /** The session the island's left rail and code pane are about: the one asked for, else the most urgent, else the
  *  most recently active. */
 export function focusSession(s: Snapshot, wanted: string | null): SessionView | null {

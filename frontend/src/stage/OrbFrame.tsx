@@ -8,6 +8,7 @@ import { isGhostParked } from "../net/ghostHotMic";
 import { initSpeechStage, setSpeechOrbReady } from "../audio/speechStage";
 import { DODGE_START, stepDodge, type DodgeBox, type DodgeState } from "./orbDodge";
 import { setOrbFollow } from "./orbFollow";
+import { isRustTtsPlaying } from "../audio/ttsPlayer";
 
 function isTauri(): boolean {
   return typeof (window as any).__TAURI_INTERNALS__ !== "undefined";
@@ -67,7 +68,7 @@ function computeStretch(tau: number, mode: number, k: number): number {
  * Continuous catenary Bézier curve dropping from the screen bezel,
  * with the Voice Orb circle nestled inside the sagging pocket.
  */
-function PebbleScoopFrame({
+export function PebbleScoopFrame({
   isShown,
   pos,
   entered,
@@ -565,6 +566,7 @@ export function OrbFrame() {
           ghostActive: s.ghostActive,
           captionActive: s.captionActive,
           ttsActive: s.ttsActive,
+          speechPending: isRustTtsPlaying(),
           // a held talk key is input still arriving
           awaitingInput: s.awaitingInput || s.keyHeld,
           pendingGithubCommand: !!s.pendingGithubCommand,

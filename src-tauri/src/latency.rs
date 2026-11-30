@@ -29,6 +29,8 @@ pub(crate) struct Turn {
     pub answer: Option<Instant>,
     /// Time spent assembling the memory context for a cloud request (it sits inside the answer stage).
     pub mem: Option<Duration>,
+    /// The answer was streamed into speech (feature 195 C1): "answer" is then the first spoken clause.
+    pub streamed: bool,
 }
 
 static TURN: Mutex<Option<Turn>> = Mutex::new(None);
@@ -109,6 +111,15 @@ pub fn record_mem(spent: Duration) {
     }
 }
 
+/// The answer is being streamed into speech: its first clause marks the answer stage.
+pub fn note_streamed() {
+    if let Ok(mut g) = TURN.try_lock() {
+        if let Some(t) = g.as_mut() {
+            t.streamed = true;
+        }
+    }
+}
+
 /// The first audio of the reply is being played: print the line and close the turn (later chunks are no-ops).
 pub fn first_audio() {
     let taken = TURN.try_lock().ok().and_then(|mut g| g.take());
@@ -143,6 +154,9 @@ pub(crate) fn format_line(t: &Turn, now: Instant) -> Option<String> {
     if let Some(m) = t.mem {
         // Informational: already inside "answer", so it is not part of the delta chain above.
         parts.push(format!("mem {}ms", m.as_millis()));
+    }
+    if t.streamed {
+        parts.push("streamed".to_string());
     }
     Some(format!("[LAT] {}", parts.join(" | ")))
 }
@@ -203,6 +217,15 @@ mod tests {
         );
         assert!(format_action_line(&t, "command", false, at(b, 800)).unwrap().starts_with("[LAT-ACT] command unconfirmed |"));
         assert!(format_action_line(&t, "command", true, at(b, 61_000)).is_none());
+    }
+
+    #[test]
+    fn a_streamed_answer_is_tagged_at_the_end() {
+        let b = Instant::now();
+        let mut t = Turn { speech_end: Some(b), answer: Some(at(b, 700)), ..Default::default() };
+        assert!(!format_line(&t, at(b, 900)).unwrap().contains("streamed"));
+        t.streamed = true;
+        assert!(format_line(&t, at(b, 900)).unwrap().ends_with("| total 900ms | streamed"));
     }
 
     #[test]
