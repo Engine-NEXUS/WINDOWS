@@ -7,6 +7,9 @@ All research documents organized by topic.
 - [Cross-platform research and source investigation](notification-to-sidebar/README.md) — Windows/macOS/Linux capabilities, native versus app-owned cards, NEXUS integration findings, effort assessment and unknowns.
 - [Implementation plan](../features/notification-to-sidebar-implementation-plan.md) and [coding prompt](../features/notification-to-sidebar-implementation-prompt.md) — source contracts first; no implementation or device proof claimed.
 
+## Hand Mode
+- **[Hand Mode index](hand-mode/README.md)** — current state, next actions, and all research, plans and change records. Newest: [alignment research, plan and implementation](hand-mode/05-alignment-research-plan-and-implementation.md).
+
 ## Landscape & Audit
 - [Vision-Grounded Gmail Engine & Proactive Watch Architecture](vision-grounded-gmail-engine-and-proactive-watch-architecture-2026-09-29.md) — 3-tier hybrid perception (browser URL hash + VLM fallback), native Gmail Engine watch state machine, and proactive deadline diffing
 - [Voice & Ghost Mode Root Cause Analysis & Flow Hardening](voice-and-ghost-mode-root-cause-analysis-and-flow-hardening-2026-09-29.md) — Deep audit of ghost waves, strict motion invariants, browser search & typing (Ctrl+L/dictation), app-open TTS latency (<5ms), and complete GitHub intent isolation

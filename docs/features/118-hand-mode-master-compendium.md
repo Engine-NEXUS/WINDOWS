@@ -1,5 +1,7 @@
 # 118 — Hand Mode: the complete record (plans, decisions, field tests, architecture, status)
 
+> **History, up to field test 4.** For the current state, gestures and next work see the [Hand Mode index](../research/hand-mode/README.md).
+
 One document that ties together everything done for Hand Mode (the camera as a pointer), the intent resolver, screens and
 OS adaptation, and the touchpad-style gestures. Details live in the linked files; this is the map plus the reasoning.
 

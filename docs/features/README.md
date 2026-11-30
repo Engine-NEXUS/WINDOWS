@@ -13,6 +13,10 @@ Plans, specifications and records for every feature, from the original `prem224k
 - [Reusable source-only coding prompt](notification-to-sidebar-implementation-prompt.md) — first assignment limited to N0/N1; GLM editor and supervisor review/testing; owner retains runtime/build control.
 - [Platform research and source investigation](../research/notification-to-sidebar/README.md).
 
+## Current Hand Mode alignment
+
+- [198 — Hand Mode alignment: production-readiness plan](198-hand-mode-alignment-production-plan.md) — partly implemented, not live-proven. Start from the [Hand Mode index](../research/hand-mode/README.md).
+
 ## Current Hand Mode refactor
 
 - [150 — Hand Mode production refactor implementation plan](150-hand-mode-production-refactor-implementation-plan.md) — ordered safety, feedback, frame freshness, output, tuning, and real-hardware release gates. Status: plan only.

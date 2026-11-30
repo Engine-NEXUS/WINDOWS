@@ -1,5 +1,7 @@
 # Hand Mode alignment: research, plan and implementation (2026-11-29 to 2026-12-01)
 
+Index of all Hand Mode documents and the next actions: [README](README.md).
+
 One record of the whole piece of work on branch `feat/hand-mode-alignment`. Detail lives in:
 
 | Document | Holds |
