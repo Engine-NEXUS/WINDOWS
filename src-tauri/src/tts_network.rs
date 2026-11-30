@@ -286,11 +286,18 @@ pub fn start_network_monitor(app: tauri::AppHandle) {
                 let handle = tauri::async_runtime::handle();
                 let _ = handle.spawn(async {
                     crate::tts::unload_local_global().await;
+                    // said only once it has happened
+                    tracing::info!("[tts_net] Kokoro unloaded — ~260-370 MB RAM freed");
+                    crate::ram_probe::log_now("kokoro_unloaded");
                 });
                 mark_local_unloaded();
                 let mut recovered = NETWORK_RECOVERED_AT.lock().unwrap();
                 *recovered = None;
-                tracing::info!("[tts_net] Kokoro unloaded — network stable, ~260-370 MB RAM freed");
+            }
+
+            // The offline command model is only needed while offline; drop it after 5 idle minutes.
+            if crate::nlu_local::unload_if_idle(Duration::from_secs(300)) {
+                crate::ram_probe::log_now("nlu_unloaded");
             }
 
             // Sleep cadence follows the flag: aggressive while down (fast

@@ -3573,7 +3573,11 @@ fn start_stt_capture_inner(origin: crate::directed::Origin, seed: Option<(Vec<f3
     LAST_CAPTURE_START_MS.store(now_ms, std::sync::atomic::Ordering::Relaxed);
     crate::directed::set_capture_origin(origin);
     crate::proactive_policy::note_user_activity(); // idle signal for proactive speech (Phase 9)
-    crate::nlu_local::prewarm(); // the command model loads while the user is still speaking (docs/features/134 C2)
+    // Online turns route deterministic misses directly to cloud AI (orchestrator.rs), so skip
+    // loading the 33.5 MB BERT-Mini ONNX model (+42 MB RAM) unless offline.
+    if !crate::tts_network::is_network_up() {
+        crate::nlu_local::prewarm();
+    }
     crate::tts_edge::prewarm(); // open the Edge socket while the user is still speaking
     {
         let mut buf = STT_CAPTURE_BUFFER.lock();

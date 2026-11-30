@@ -103,6 +103,7 @@ mod admin_config;
 mod admin_privilege;
 mod admin_ceremony;
 pub(crate) mod laptop_gate;
+pub(crate) mod ram_probe;
 mod device_activity;
 mod activity_sites;
 #[cfg(feature = "admin-brain")]
