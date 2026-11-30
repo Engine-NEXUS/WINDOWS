@@ -4344,6 +4344,8 @@ async fn dispatch_to_mcp<R: Runtime>(
 
     // Confirmation gate for write/destructive operations.
     if server.requires_confirmation(tool) {
+        // being asked again: an older stored attempt must not run while this one waits for a yes
+        supersede_mcp_retry(server, tool, &params);
         let prompt = if server.is_destructive(tool) {
             format!(
                 "This will perform an irreversible action on {}. Tool: {}. Proceed?",
@@ -4575,6 +4577,46 @@ fn take_mcp_retry() -> Option<McpRetry> {
     PENDING_MCP_RETRY.lock().unwrap().take()
 }
 
+/// Is this new attempt the same act as the stored one? Same server and tool, and the same recipient or the same
+/// message (a name on one path and a number on another must still match). A call with no recipient replaces any
+/// stored call of that tool. Reads are left alone: replaying one changes nothing, and the message watcher polls them.
+/// Pure.
+fn supersedes(old: &McpRetry, server: crate::mcp_client::McpServer, tool: &str, params: &serde_json::Value) -> bool {
+    if old.server != server || old.tool != tool || !server.requires_confirmation(tool) {
+        return false;
+    }
+    let plain = |v: &serde_json::Value| {
+        v.as_str().map(|s| s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect::<String>())
+    };
+    let same = |key: &str| old.params.get(key).and_then(plain).is_some_and(|a| params.get(key).and_then(plain) == Some(a));
+    old.params.get("recipient").is_none() || same("recipient") || same("message")
+}
+
+/// A newer attempt of a stored call replaces it: replaying the old one afterwards would act twice. Called when a
+/// change is put up for approval and again by every call (`mcp_client::call_tool`).
+pub(crate) fn supersede_mcp_retry(server: crate::mcp_client::McpServer, tool: &str, params: &serde_json::Value) {
+    let mut guard = PENDING_MCP_RETRY.lock().unwrap();
+    if guard.as_ref().is_some_and(|old| supersedes(old, server, tool, params)) {
+        *guard = None;
+        tracing::info!("mcp-retry: a newer {}.{} replaces the stored one", server.name(), tool);
+    }
+}
+
+/// What the background monitor says about its retry. A change with no clear answer is not called failed. Pure.
+fn mcp_retry_line(server: crate::mcp_client::McpServer, result: &crate::mcp_client::McpCallResult) -> String {
+    let name = display_server_name(server);
+    if result.ok {
+        format!("{name} is connected, sir. {}", crate::mcp_client::extract_text(result))
+    } else if result.unconfirmed_write() {
+        format!("{name} is reachable now, sir. {}.", crate::mcp_client::unconfirmed_reason(server))
+    } else {
+        format!(
+            "{name} is reachable now, sir, but the retry failed: {}. The setup card is still open.",
+            result.error.clone().unwrap_or_default()
+        )
+    }
+}
+
 /// Map an MCP-routed intent to its server (mirrors dispatch_to_mcp).
 fn server_for_mcp_intent(intent: &ParsedIntent) -> Option<crate::mcp_client::McpServer> {
     use crate::mcp_client::McpServer as S;
@@ -4791,20 +4833,7 @@ fn spawn_ready_monitor<R: Runtime>(
             )
             .await;
             let rid = new_request_id();
-            let text = if result.ok {
-                let body = crate::mcp_client::extract_text(&result);
-                format!(
-                    "{} is connected, sir. {}",
-                    display_server_name(server),
-                    body
-                )
-            } else {
-                format!(
-                    "{} is reachable now, sir, but the retry failed: {}. The setup card is still open.",
-                    display_server_name(server),
-                    result.error.unwrap_or_default()
-                )
-            };
+            let text = mcp_retry_line(server, &result);
             emit(
                 &app,
                 &OrchestratorEvent::Result {
@@ -12364,6 +12393,7 @@ mod tests {
 
     #[test]
     fn test_mcp_retry_stash_take_roundtrip() {
+        let _slot = super::retry_hooks::RETRY_TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
         // take on empty is None (no stale retry from other tests).
         take_mcp_retry();
         stash_mcp_retry(
@@ -12375,6 +12405,59 @@ mod tests {
         assert_eq!(r.server, crate::mcp_client::McpServer::Amazon);
         assert_eq!(r.tool, "amazon_search");
         assert!(take_mcp_retry().is_none(), "take must drain");
+    }
+
+    #[test]
+    fn a_newer_attempt_replaces_the_stored_one_only_when_it_is_the_same_act() {
+        use crate::mcp_client::McpServer as S;
+        let stored = McpRetry {
+            server: S::WhatsApp,
+            tool: "send_message".into(),
+            params: serde_json::json!({"recipient": "Mummy", "message": "I'm on my way."}),
+        };
+        let new = |r: &str, m: &str| serde_json::json!({"recipient": r, "message": m});
+        let hit = |p: &serde_json::Value| supersedes(&stored, S::WhatsApp, "send_message", p);
+        assert!(hit(&new("mummy", "something else")), "same person, reworded");
+        assert!(hit(&new("919800000000", "im on my way")), "a number on another path, same message");
+        assert!(!hit(&new("Ravi", "see you at six")), "a different message to someone else still goes");
+        assert!(!hit(&serde_json::json!({"chat_jid": "x"})));
+        assert!(!supersedes(&stored, S::WhatsApp, "list_chats", &new("Mummy", "I'm on my way.")), "a read replaces nothing");
+        assert!(!supersedes(&stored, S::Amazon, "send_message", &new("Mummy", "I'm on my way.")));
+        let order = McpRetry { server: S::SwiggyFood, tool: "place_food_order".into(), params: serde_json::json!({"cart": 1}) };
+        assert!(supersedes(&order, S::SwiggyFood, "place_food_order", &serde_json::json!({"cart": 2})));
+        let read = McpRetry { server: S::WhatsApp, tool: "list_messages".into(), params: serde_json::json!({}) };
+        assert!(!supersedes(&read, S::WhatsApp, "list_messages", &serde_json::json!({})), "a background poll keeps it");
+    }
+
+    #[test]
+    fn the_monitor_never_calls_an_unconfirmed_retry_failed() {
+        use crate::mcp_client::{Delivery, McpCallResult, McpServer as S};
+        let result = |ok: bool, delivery| McpCallResult {
+            delivery,
+            ok,
+            data: serde_json::json!({"text": "sent"}),
+            error: (!ok).then(|| "boom".to_string()),
+            server: S::WhatsApp,
+            tool: "send_message".into(),
+            latency_ms: 1,
+        };
+        let unsure = mcp_retry_line(S::WhatsApp, &result(false, Delivery::Unknown));
+        assert!(unsure.contains("check WhatsApp before asking again"), "{unsure}");
+        assert!(!unsure.contains("failed") && !unsure.contains("boom"), "{unsure}");
+        assert!(mcp_retry_line(S::WhatsApp, &result(false, Delivery::NotSent)).contains("the retry failed: boom"));
+        assert!(mcp_retry_line(S::WhatsApp, &result(true, Delivery::Done)).starts_with("WhatsApp is connected"));
+    }
+
+    #[test]
+    fn the_replay_paths_are_wired() {
+        let src = include_str!("orchestrator.rs");
+        let gate = src.split("    if server.requires_confirmation(tool) {\n").nth(1)
+            .or_else(|| src.split("    if server.requires_confirmation(tool) {\r\n").nth(1)).unwrap();
+        assert!(gate.find("supersede_mcp_retry(server, tool, &params);").unwrap() < gate.find("OrchestratorEvent::Confirm").unwrap());
+        let monitor = src.split("fn spawn_ready_monitor<R: Runtime>(").nth(1).unwrap().split("fn display_server_name").next().unwrap();
+        assert!(monitor.contains("let text = mcp_retry_line(server, &result);"));
+        let flows = include_str!("flows/live.rs").split("#[cfg(test)]").next().unwrap();
+        assert!(flows.contains("supersede_waiting_send(&run);"));
     }
 
     // ─── Barge-in / cancellation tests ───
@@ -12816,5 +12899,18 @@ mod brain_gate_tests {
         assert!(phr.contains("is_admin()"), "phrasing generation is admin-only like classification");
         let lb = include_str!("lazy_brain.rs");
         assert!(lb.split("#[cfg(test)]").next().unwrap().contains("compare_exchange"), "the start is claimed atomically");
+    }
+}
+
+/// Test hooks for the single retry slot. Kept at the end of the file: source tests cut it at its first test item.
+#[cfg(test)]
+pub(crate) mod retry_hooks {
+    /// Held by every test that uses the slot.
+    pub(crate) static RETRY_TEST_GUARD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    pub(crate) fn stash(server: crate::mcp_client::McpServer, tool: &str, params: &serde_json::Value) {
+        super::stash_mcp_retry(server, tool, params);
+    }
+    pub(crate) fn take() -> bool {
+        super::take_mcp_retry().is_some()
     }
 }

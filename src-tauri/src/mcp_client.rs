@@ -413,6 +413,8 @@ pub async fn call_tool(
     client: &reqwest::Client,
     auth_token: Option<&str>,
 ) -> McpCallResult {
+    // This attempt replaces a stored retry of the same act, whatever becomes of it.
+    crate::orchestrator::supersede_mcp_retry(server, tool, &params);
     // Hard stop before anything else — not even the breaker or the network.
     if let Some(reason) = server.blocked_reason(tool) {
         tracing::warn!("mcp: refused {}::{tool} — {reason}", server.name());
@@ -1606,6 +1608,29 @@ mod delivery_tests {
             assert_eq!(r.unconfirmed_write(), want == Delivery::Unknown, "{answer:?}");
             assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 1, "exactly one request: {answer:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn sending_again_drops_the_stored_retry_of_that_message() {
+        use crate::orchestrator::retry_hooks::{stash as test_stash_retry, take as test_take_retry, RETRY_TEST_GUARD};
+        let _slot = RETRY_TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        let _shared = TEST_WHATSAPP_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        let (url, seen) = bridge(Some((200, r#"{"jsonrpc":"2.0","id":1,"result":{}}"#)));
+        *TEST_WHATSAPP_URL.lock().unwrap_or_else(|e| e.into_inner()) = Some(url);
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let first = serde_json::json!({"recipient": "retry-test-one", "message": "retry test one"});
+        let other = serde_json::json!({"recipient": "retry-test-two", "message": "retry test two"});
+
+        test_take_retry();
+        test_stash_retry(McpServer::WhatsApp, "send_message", &first);
+        call_tool(McpServer::WhatsApp, "send_message", other.clone(), &client, None).await;
+        assert!(test_take_retry(), "another person's message is still waiting to go");
+
+        test_stash_retry(McpServer::WhatsApp, "send_message", &first);
+        call_tool(McpServer::WhatsApp, "send_message", first, &client, None).await;
+        assert!(!test_take_retry(), "sent again by the user: the stored copy must not follow it");
+        *TEST_WHATSAPP_URL.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        assert!(seen.load(std::sync::atomic::Ordering::SeqCst) <= 2);
     }
 
     #[test]

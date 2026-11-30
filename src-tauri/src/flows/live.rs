@@ -312,6 +312,19 @@ fn cap_timeout_for(cap: &str) -> Duration {
     }
 }
 
+/// A send is being put up for approval: an older stored attempt of it must not run meanwhile.
+fn supersede_waiting_send(run: &FlowRun) {
+    let Some(inputs) = run.waiting_inputs() else { return };
+    let text = |k: &str| inputs.get(k).map(|v| v.text.clone()).unwrap_or_default();
+    if inputs.contains_key("number") {
+        crate::orchestrator::supersede_mcp_retry(
+            crate::mcp_client::McpServer::WhatsApp,
+            "send_message",
+            &serde_json::json!({ "recipient": text("number"), "message": text("body") }),
+        );
+    }
+}
+
 /// Why a step that ran past its limit failed. A send may still have gone.
 fn timed_out_reason(cap: &str) -> String {
     if cap == "whatsapp.send" {
@@ -347,6 +360,7 @@ async fn drive<R: Runtime>(app: &AppHandle<R>, mut run: FlowRun, request_id: Str
                     return Outcome::Say(said.join(" "));
                 }
                 let prompt = if said.is_empty() { read_back } else { format!("{} {}", said.join(" "), read_back) };
+                supersede_waiting_send(&run);
                 let nonce = stash(run);
                 let pending = serde_json::json!({
                     "kind": "mcp",
@@ -552,6 +566,25 @@ mod tests {
     fn paused() -> FlowRun {
         let flow = builtin().iter().find(|f| f.id == "mail_then_maps").cloned().unwrap();
         FlowRun::new(flow, &BTreeMap::new())
+    }
+
+    #[test]
+    fn asking_for_the_yes_drops_the_stored_retry_of_that_send() {
+        use crate::orchestrator::retry_hooks::{stash as stash_retry, take as take_retry, RETRY_TEST_GUARD};
+        let _slot = RETRY_TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        let flow = builtin().iter().find(|f| f.id == "mail_then_whatsapp").cloned().unwrap();
+        let said = |k: &str, v: &str| (k.to_string(), v.to_string());
+        let slots = BTreeMap::from([said("contact", "Ravi"), said("contact_number", "919876543210"), said("body", "flow retry test")]);
+        let mut run = FlowRun::new(flow, &slots);
+        let mail = |k: &str| (k.to_string(), Value { text: "m".into(), trust: Trust::Derived, origin: "an email".into() });
+        run.record(BTreeMap::from([mail("summary"), mail("ref")]));
+        assert!(matches!(run.next_action(), Next::Confirm { .. }));
+
+        let waiting = serde_json::json!({"recipient": "919876543210", "message": "flow retry test"});
+        take_retry();
+        stash_retry(crate::mcp_client::McpServer::WhatsApp, "send_message", &waiting);
+        supersede_waiting_send(&run);
+        assert!(!take_retry(), "the stored copy must not go while this one waits for a yes");
     }
 
     #[test]
