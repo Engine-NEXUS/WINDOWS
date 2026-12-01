@@ -46,8 +46,36 @@ async fn handle_text<R: Runtime>(
     }
 }
 
-async fn dispatch_text<R: Runtime>(app: &AppHandle<R>, text: &str) -> String {
+/// What the bridge does with one text, decided before anything runs.
+#[derive(Debug)]
+enum Gate {
+    Run(crate::intent_parser::ParsedIntent),
+    Reply(String),
+}
+
+/// The same checks a spoken command gets (`center::prepare_action`), after the narrower list of what may be done from
+/// away from the laptop (`center::remote_allows`).
+fn gate(text: &str) -> Gate {
+    use crate::center::{self, PolicyVerdict, Validity};
     use crate::intent_parser::{parse_deterministic, ParsedIntent};
+
+    let (intent, source) = match parse_deterministic(text) {
+        Some(r) => (r.intent, r.source.to_string()),
+        None => (ParsedIntent::Unknown { raw: text.to_string() }, "none".to_string()),
+    };
+    if !center::remote_allows(&intent) {
+        return Gate::Reply("I don't do that from your phone, sir. Ask me at the laptop.".to_string());
+    }
+    match center::prepare_action(&intent, text, &source, &center::TurnContext::default(), false, false, false) {
+        PolicyVerdict::Ready(_) => Gate::Run(intent),
+        PolicyVerdict::Clarify(Validity::Unheard { prompt } | Validity::NeedSlot { prompt, .. } | Validity::Invalid { prompt, .. }) => {
+            Gate::Reply(prompt)
+        }
+        PolicyVerdict::Clarify(Validity::Ok) | PolicyVerdict::AmbientDrop => Gate::Reply("I didn't run that, sir.".to_string()),
+    }
+}
+
+async fn dispatch_text<R: Runtime>(app: &AppHandle<R>, text: &str) -> String {
     use crate::orchestrator::Subsystem;
 
     if text.trim().is_empty() {
@@ -57,11 +85,9 @@ async fn dispatch_text<R: Runtime>(app: &AppHandle<R>, text: &str) -> String {
         return "NEXUS remote online, sir. Send any command as text or voice note. Confirmations happen on the orb.".to_string();
     }
 
-    let intent = match parse_deterministic(text) {
-        Some(r) => r.intent,
-        None => ParsedIntent::Unknown {
-            raw: text.to_string(),
-        },
+    let intent = match gate(text) {
+        Gate::Run(intent) => intent,
+        Gate::Reply(reply) => return reply,
     };
     let subsystem = crate::orchestrator::route_intent(&intent);
     // route_intent is pub(crate); same crate so this resolves.
@@ -263,6 +289,52 @@ fn spawn_bridge_with<R: Runtime>(app: AppHandle<R>, token: String, owner: ChatId
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use crate::intent_parser::ParsedIntent;
+
+    #[test]
+    fn closing_apps_and_laptop_actions_are_refused_from_the_phone() {
+        for text in ["close chrome", "Close Notepad.", "quit spotify", "shut down my laptop", "restart the computer", "delete the pdfs in downloads"] {
+            match gate(text) {
+                Gate::Reply(_) => {}
+                // words no rule claims go to the model as a question, which can only answer
+                Gate::Run(ParsedIntent::Unknown { .. }) => assert!(!text.to_lowercase().starts_with("close"), "{text}"),
+                Gate::Run(intent) => panic!("{text} would run as {intent:?}"),
+            }
+        }
+        assert!(matches!(gate("close chrome"), Gate::Reply(r) if r.contains("laptop")), "the owner is told why");
+    }
+
+    #[test]
+    fn everyday_commands_and_questions_still_work_from_the_phone() {
+        assert!(matches!(gate("open notepad"), Gate::Run(ParsedIntent::OpenApp { .. })));
+        assert!(matches!(gate("pause music"), Gate::Run(ParsedIntent::MediaPlayPause)));
+        assert!(matches!(gate("what is the capital of France"), Gate::Run(ParsedIntent::Unknown { .. })));
+    }
+
+    #[test]
+    fn the_remote_list_names_what_may_run_and_nothing_else() {
+        use crate::center::remote_allows;
+        assert!(remote_allows(&ParsedIntent::OpenApp { target: "notepad".into() }));
+        assert!(!remote_allows(&ParsedIntent::CloseApp { target: "notepad".into() }));
+        assert!(!remote_allows(&ParsedIntent::OpenSettings), "a new or unlisted kind is refused");
+    }
+
+    #[test]
+    fn nothing_runs_before_the_gate_and_the_phone_cannot_approve() {
+        let src = include_str!("telegram.rs").split("#[cfg(test)]").next().unwrap();
+        let body = src.split("async fn dispatch_text").nth(1).unwrap().split("async fn transcribe_voice_note").next().unwrap();
+        let gated = body.find("match gate(text)").expect("every text goes through the gate");
+        for acts in ["execute_command", "dispatch_to_worker_pub", "dispatch_to_mcp_pub"] {
+            assert!(gated < body.find(acts).unwrap(), "{acts}");
+        }
+        // a voice note takes the same road as a typed message
+        assert_eq!(src.matches("dispatch_text(&app").count(), 2);
+        for approval in ["mcp_confirm", "flows::live", "github_execute", "resume_compound"] {
+            assert!(!src.contains(approval), "{approval}");
+        }
+    }
+
     #[test]
     fn owner_gate_logic() {
         // The gate is `msg.chat.id != owner → ignore`. Document the rule:
