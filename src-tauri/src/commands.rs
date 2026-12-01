@@ -2756,6 +2756,7 @@ fn save_settings_with_voice_intent<R: Runtime>(
     }
     let json = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
     std::fs::write(&path, json).map_err(|e| e.to_string())?;
+    invalidate_settings_cache();
     // Sensitivity takes effect immediately (no restart).
     crate::wakeword_oww::apply_wake_sensitivity(&settings.wake_sensitivity);
     crate::wakeword_oww::apply_wake_dsp(&settings.wake_dsp_profile);
@@ -2991,6 +2992,56 @@ mod settings_voice_tests {
     }
 }
 
+#[derive(Clone)]
+struct CachedSettingsDoc {
+    path: std::path::PathBuf,
+    modified: Option<std::time::SystemTime>,
+    len: u64,
+    value: std::sync::Arc<serde_json::Value>,
+}
+
+static SETTINGS_JSON_CACHE: parking_lot::RwLock<Option<CachedSettingsDoc>> =
+    parking_lot::RwLock::new(None);
+
+/// Drop the cached `settings.json` DOM after any write so subsequent reads reflect changes at once.
+pub(crate) fn invalidate_settings_cache() {
+    *SETTINGS_JSON_CACHE.write() = None;
+}
+
+/// Read and cache parsed `settings.json` for `dir`, validating `(path, mtime, len)` via a cheap `stat`.
+/// Eliminates repeated disk reads + JSON parses across per-turn helpers.
+fn read_settings_json_for_dir(dir: &std::path::Path) -> Option<std::sync::Arc<serde_json::Value>> {
+    let path = dir.join("settings.json");
+    let meta = std::fs::metadata(&path).ok()?;
+    let modified = meta.modified().ok();
+    let len = meta.len();
+    {
+        let guard = SETTINGS_JSON_CACHE.read();
+        if let Some(cached) = guard.as_ref() {
+            if cached.path == path && cached.modified == modified && cached.len == len {
+                return Some(cached.value.clone());
+            }
+        }
+    }
+    let content = std::fs::read_to_string(&path).ok()?;
+    let parsed: serde_json::Value = serde_json::from_str(&content).ok()?;
+    let value = std::sync::Arc::new(parsed);
+    *SETTINGS_JSON_CACHE.write() = Some(CachedSettingsDoc {
+        path,
+        modified,
+        len,
+        value: value.clone(),
+    });
+    Some(value)
+}
+
+fn read_settings_json<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Option<std::sync::Arc<serde_json::Value>> {
+    let dir = app.path().app_data_dir().ok()?;
+    read_settings_json_for_dir(&dir)
+}
+
 /// Read the Groq API key (non-IPC helper for stt.rs and the vision gates).
 /// Delegates to `read_api_key` (keychain first, settings.json fallback) so a
 /// keychain-only key — e.g. after a settings import, which strips keys from
@@ -3003,30 +3054,20 @@ pub fn read_groq_api_key<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> String
 /// Returns true if the user has enabled "Local STT only" (privacy mode —
 /// audio never leaves the device). Returns false if not set or file missing.
 pub fn read_local_stt_only<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
-    let dir = app.path().app_data_dir();
-    let Ok(dir) = dir else { return DEFAULT_LOCAL_STT_ONLY; };
-    let path = dir.join("settings.json");
-    let Ok(content) = std::fs::read_to_string(&path) else { return DEFAULT_LOCAL_STT_ONLY; };
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else { return DEFAULT_LOCAL_STT_ONLY; };
+    let Some(json) = read_settings_json(app) else { return DEFAULT_LOCAL_STT_ONLY; };
     local_stt_only_from_json(&json)
 }
 
 /// Live partial captions (`sttLiveCaptions`), off unless the owner turned them on.
 pub fn read_stt_live_captions<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
-    let Ok(dir) = app.path().app_data_dir() else { return false; };
-    std::fs::read_to_string(dir.join("settings.json"))
-        .ok()
-        .and_then(|c| serde_json::from_str::<serde_json::Value>(&c).ok())
+    read_settings_json(app)
         .and_then(|j| j.get("sttLiveCaptions").and_then(|v| v.as_bool()))
         .unwrap_or(false)
 }
 
 /// Read `wakeSensitivity` ("low" | "medium" | "high") from settings.json.
 pub fn read_wake_sensitivity<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> String {
-    let Ok(dir) = app.path().app_data_dir() else { return "medium".to_string(); };
-    std::fs::read_to_string(dir.join("settings.json"))
-        .ok()
-        .and_then(|c| serde_json::from_str::<serde_json::Value>(&c).ok())
+    read_settings_json(app)
         .and_then(|j| j.get("wakeSensitivity").and_then(|v| v.as_str()).map(str::to_string))
         .unwrap_or_else(|| "medium".to_string())
 }
@@ -3060,10 +3101,9 @@ pub fn parse_settings_lenient(content: &str) -> Option<(NexusSettings, Vec<Strin
 
 /// Read the sttLogConfidence flag (P0 measurement): log Whisper confidence per command turn.
 pub fn read_stt_log_confidence<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
-    let Ok(dir) = app.path().app_data_dir() else { return false; };
-    let Ok(content) = std::fs::read_to_string(dir.join("settings.json")) else { return false; };
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else { return false; };
-    json.get("sttLogConfidence").and_then(|v| v.as_bool()).unwrap_or(false)
+    read_settings_json(app)
+        .and_then(|j| j.get("sttLogConfidence").and_then(|v| v.as_bool()))
+        .unwrap_or(false)
 }
 
 /// Read an API key by service name: keychain first, settings.json fallback.
@@ -3081,12 +3121,7 @@ pub fn read_api_key<R: tauri::Runtime>(app: &tauri::AppHandle<R>, service: &str)
             return k;
         }
     }
-    let dir = app.path().app_data_dir();
-    let Ok(dir) = dir else { return String::new(); };
-    let Ok(content) = std::fs::read_to_string(dir.join("settings.json")) else {
-        return String::new();
-    };
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else {
+    let Some(json) = read_settings_json(app) else {
         return String::new();
     };
     let camel = match service {
@@ -3130,58 +3165,47 @@ pub fn read_api_key<R: tauri::Runtime>(app: &tauri::AppHandle<R>, service: &str)
     String::new()
 }
 
+fn read_bool_flag<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    camel: &str,
+    snake: &str,
+    default: bool,
+) -> bool {
+    read_settings_json(app)
+        .and_then(|json| {
+            json.get(camel)
+                .or_else(|| json.get(snake))
+                .and_then(|v| v.as_bool())
+        })
+        .unwrap_or(default)
+}
+
 /// Read the verifyWake flag from settings.json (non-IPC helper for wakeword_oww.rs).
 /// Stage-2 verifier: cross-check stage-1 acoustic candidates with STT before
 /// firing the wake. Defaults to TRUE (fail-open default: verification on).
 /// Set `"verifyWake": false` in settings.json to restore fire-on-detect.
 pub fn read_verify_wake<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
-    let dir = app.path().app_data_dir();
-    let Ok(dir) = dir else { return true; };
-    let path = dir.join("settings.json");
-    let Ok(content) = std::fs::read_to_string(&path) else { return true; };
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else { return true; };
-    json.get("verifyWake")
-        .or_else(|| json.get("verify_wake"))
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true)
+    read_bool_flag(app, "verifyWake", "verify_wake", true)
 }
 
 /// Read the vadSilero flag from settings.json (non-IPC helper for wakeword_oww.rs).
 /// Neural (Silero v4) voice gate for the STT capture loop. Defaults to TRUE (RMS gate remains
 /// automatic fallback if the model is missing or errors; set `"vadSilero": false` to disable).
 pub fn read_vad_silero<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
-    let Ok(dir) = app.path().app_data_dir() else { return true; };
-    let Ok(content) = std::fs::read_to_string(dir.join("settings.json")) else { return true; };
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else { return true; };
-    json.get("vadSilero")
-        .or_else(|| json.get("vad_silero"))
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true)
+    read_bool_flag(app, "vadSilero", "vad_silero", true)
 }
 
 /// Read the smartTurn flag from settings.json (non-IPC helper for wakeword_oww.rs).
 /// Smart Turn v3.2 end-of-turn model for the STT capture loop. Defaults to TRUE (silence rule
 /// remains automatic fallback if the model is missing or errors; set `"smartTurn": false` to disable).
 pub fn read_smart_turn<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
-    let Ok(dir) = app.path().app_data_dir() else { return true; };
-    let Ok(content) = std::fs::read_to_string(dir.join("settings.json")) else { return true; };
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else { return true; };
-    json.get("smartTurn")
-        .or_else(|| json.get("smart_turn"))
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true)
+    read_bool_flag(app, "smartTurn", "smart_turn", true)
 }
 
 /// Read the streamAnswers flag (docs/features/195 C1): speak a chat answer clause by clause while the model is
-/// still writing it. Defaults to FALSE until the live latency gate passes.
+/// still writing it. Off by default until the live latency gate passes (`"streamAnswers": true` turns it on).
 pub fn read_stream_answers<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
-    let Ok(dir) = app.path().app_data_dir() else { return false; };
-    let Ok(content) = std::fs::read_to_string(dir.join("settings.json")) else { return false; };
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else { return false; };
-    json.get("streamAnswers")
-        .or_else(|| json.get("stream_answers"))
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false)
+    read_bool_flag(app, "streamAnswers", "stream_answers", false)
 }
 
 /// Read the edgeAudioStream flag (change 203): play the Edge voice as its audio arrives instead of after the
@@ -3189,74 +3213,54 @@ pub fn read_stream_answers<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool
 /// user option). `"edgeAudioStream": false` in settings.json is a hidden emergency off switch only; it is not
 /// shown in the Settings UI.
 pub fn read_edge_audio_stream<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
-    let Ok(dir) = app.path().app_data_dir() else { return true; };
-    let Ok(content) = std::fs::read_to_string(dir.join("settings.json")) else { return true; };
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else { return true; };
-    json.get("edgeAudioStream")
-        .or_else(|| json.get("edge_audio_stream"))
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true)
+    read_bool_flag(app, "edgeAudioStream", "edge_audio_stream", true)
 }
 
 /// Read turnEagerness ("low" | "medium" | "high") from settings.json. Unknown -> "medium".
 pub fn read_turn_eagerness<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> String {
-    let Ok(dir) = app.path().app_data_dir() else { return "medium".into(); };
-    let Ok(content) = std::fs::read_to_string(dir.join("settings.json")) else { return "medium".into(); };
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else { return "medium".into(); };
-    json.get("turnEagerness")
-        .or_else(|| json.get("turn_eagerness"))
-        .and_then(|v| v.as_str())
-        .unwrap_or("medium")
-        .to_string()
+    read_settings_json(app)
+        .and_then(|json| {
+            json.get("turnEagerness")
+                .or_else(|| json.get("turn_eagerness"))
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| "medium".to_string())
 }
 
 /// Read the micKeepAlive flag from settings.json (non-IPC helper for wakeword_oww.rs).
 /// Keep-alive render: inaudible output stream holds the Intel DSP awake.
 /// Defaults to TRUE. Set `"micKeepAlive": false` to disable.
 pub fn read_mic_keep_alive<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
-    let dir = app.path().app_data_dir();
-    let Ok(dir) = dir else { return true; };
-    let path = dir.join("settings.json");
-    let Ok(content) = std::fs::read_to_string(&path) else { return true; };
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else { return true; };
-    json.get("micKeepAlive")
-        .or_else(|| json.get("mic_keep_alive"))
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true)
+    read_bool_flag(app, "micKeepAlive", "mic_keep_alive", true)
 }
 
 /// Read the selected iconic voice persona key from settings.json
 /// (Feature 83 catalog key, e.g. "jarvis"). Defaults to "nexus".
 pub fn read_selected_voice<R: Runtime>(app: &tauri::AppHandle<R>) -> String {
-    let dir = app.path().app_data_dir();
-    let Ok(dir) = dir else { return default_selected_voice() };
-    let path = dir.join("settings.json");
-    let Ok(content) = std::fs::read_to_string(&path) else { return default_selected_voice() };
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else { return default_selected_voice() };
-    let key = json.get("selectedVoice")
-        .or_else(|| json.get("selected_voice"))
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
-    if crate::voice_catalog::find_by_key(key).is_some() {
-        key.to_string()
-    } else {
-        default_selected_voice()
+    let key_opt = read_settings_json(app).and_then(|json| {
+        json.get("selectedVoice")
+            .or_else(|| json.get("selected_voice"))
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+    });
+    match key_opt {
+        Some(key) if crate::voice_catalog::find_by_key(&key).is_some() => key,
+        _ => default_selected_voice(),
     }
 }
 
 /// Read the edge-tts voice from settings.json (non-IPC helper for tts.rs).
 /// Returns default voice if not set.
 pub fn read_edge_tts_voice<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> String {
-    let dir = app.path().app_data_dir();
-    let Ok(dir) = dir else { return "en-US-AvaNeural".to_string(); };
-    let path = dir.join("settings.json");
-    let Ok(content) = std::fs::read_to_string(&path) else { return "en-US-AvaNeural".to_string(); };
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else { return "en-US-AvaNeural".to_string(); };
-    json.get("edgeTtsVoice")
-        .or_else(|| json.get("edge_tts_voice"))
-        .and_then(|v| v.as_str())
-        .unwrap_or("en-US-AvaNeural")
-        .to_string()
+    read_settings_json(app)
+        .and_then(|json| {
+            json.get("edgeTtsVoice")
+                .or_else(|| json.get("edge_tts_voice"))
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| "en-US-AvaNeural".to_string())
 }
 
 // ─── Autostart management ───────────────────────────────────────────
@@ -3579,34 +3583,25 @@ pub fn stt_capture_had_speech() -> Result<bool, String> {
     Ok(crate::wakeword_oww::stt_capture_had_speech())
 }
 
-// ─── Ghost FIFO queue readers (loose settings.json parse) ───────────────
+// ─── Ghost FIFO queue readers (cached settings.json parse) ───────────────
 
 /// Read `wakeDspProfile` ("legacy" when unset).
 pub fn read_wake_dsp_profile<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> String {
-    let Ok(dir) = app.path().app_data_dir() else { return "legacy".to_string(); };
-    std::fs::read_to_string(dir.join("settings.json"))
-        .ok()
-        .and_then(|c| serde_json::from_str::<serde_json::Value>(&c).ok())
+    read_settings_json(app)
         .and_then(|j| j.get("wakeDspProfile").and_then(|v| v.as_str()).map(str::to_string))
         .unwrap_or_else(|| "legacy".to_string())
 }
 
 /// Read `wakeVerifyMode` ("always" | "tiered" | "off"); None when unset.
 pub fn read_wake_verify_mode<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
-    let dir = app.path().app_data_dir().ok()?;
-    std::fs::read_to_string(dir.join("settings.json"))
-        .ok()
-        .and_then(|c| serde_json::from_str::<serde_json::Value>(&c).ok())
+    read_settings_json(app)
         .and_then(|j| j.get("wakeVerifyMode").and_then(|v| v.as_str()).map(str::to_string))
         .filter(|s| !s.trim().is_empty())
 }
 
 /// Read `wakeVerifyHigh` (the provisional default when unset or invalid).
 pub fn read_wake_verify_high<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> f32 {
-    let Ok(dir) = app.path().app_data_dir() else { return crate::wakeword_oww::DEFAULT_VERIFY_HIGH; };
-    std::fs::read_to_string(dir.join("settings.json"))
-        .ok()
-        .and_then(|c| serde_json::from_str::<serde_json::Value>(&c).ok())
+    read_settings_json(app)
         .and_then(|j| j.get("wakeVerifyHigh").and_then(|v| v.as_f64()))
         .map(|v| v as f32)
         .unwrap_or(crate::wakeword_oww::DEFAULT_VERIFY_HIGH)
@@ -3619,32 +3614,21 @@ fn default_routing_mode() -> String {
 /// `(routingMode, routingServerUrl)` from settings.json, with the defaults when unset. The server token is a key in
 /// the vault (`routing_server`), never in this file.
 pub fn read_routing_settings<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> (String, String) {
-    let j = app
-        .path()
-        .app_data_dir()
-        .ok()
-        .and_then(|d| std::fs::read_to_string(d.join("settings.json")).ok())
-        .and_then(|c| serde_json::from_str::<serde_json::Value>(&c).ok());
+    let j = read_settings_json(app);
     let get = |k: &str| j.as_ref().and_then(|j| j.get(k)).and_then(|v| v.as_str()).map(|s| s.trim().to_string());
     (get("routingMode").filter(|m| matches!(m.as_str(), "auto" | "server" | "google" | "open")).unwrap_or_else(default_routing_mode), get("routingServerUrl").unwrap_or_default())
 }
 
 /// Read `wakeOwnerFastPath` (false when unset: the cloud speech check stays on).
 pub fn read_wake_owner_fast_path<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
-    let Ok(dir) = app.path().app_data_dir() else { return false; };
-    std::fs::read_to_string(dir.join("settings.json"))
-        .ok()
-        .and_then(|c| serde_json::from_str::<serde_json::Value>(&c).ok())
+    read_settings_json(app)
         .and_then(|j| j.get("wakeOwnerFastPath").and_then(|v| v.as_bool()))
         .unwrap_or(false)
 }
 
 /// Read `wakeSeedOffsetMs` (0 when unset or invalid).
 pub fn read_wake_seed_offset_ms<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> i32 {
-    let Ok(dir) = app.path().app_data_dir() else { return 0; };
-    std::fs::read_to_string(dir.join("settings.json"))
-        .ok()
-        .and_then(|c| serde_json::from_str::<serde_json::Value>(&c).ok())
+    read_settings_json(app)
         .and_then(|j| j.get("wakeSeedOffsetMs").and_then(|v| v.as_i64()))
         .map(|v| v.clamp(-400, 400) as i32)
         .unwrap_or(0)
@@ -3652,20 +3636,14 @@ pub fn read_wake_seed_offset_ms<R: tauri::Runtime>(app: &tauri::AppHandle<R>) ->
 
 /// Read the sttCommandHints flag (off unless the user turned it on).
 pub fn read_stt_command_hints<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
-    let Ok(dir) = app.path().app_data_dir() else { return false; };
-    std::fs::read_to_string(dir.join("settings.json"))
-        .ok()
-        .and_then(|c| serde_json::from_str::<serde_json::Value>(&c).ok())
+    read_settings_json(app)
         .and_then(|j| j.get("sttCommandHints").and_then(|v| v.as_bool()))
         .unwrap_or(false)
 }
 
 /// Read the `turnHoldMs` setting (default 3000, 0 = disabled, clamp 0..=6000).
 pub fn read_turn_hold_ms<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> u32 {
-    let Ok(dir) = app.path().app_data_dir() else { return DEFAULT_TURN_HOLD_MS; };
-    std::fs::read_to_string(dir.join("settings.json"))
-        .ok()
-        .and_then(|c| serde_json::from_str::<serde_json::Value>(&c).ok())
+    read_settings_json(app)
         .and_then(|j| {
             j.get("turnHoldMs")
                 .or_else(|| j.get("turn_hold_ms"))
@@ -3677,57 +3655,31 @@ pub fn read_turn_hold_ms<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> u32 {
 
 /// Read the `bargeInNoWake` setting (default true).
 pub fn read_barge_in_no_wake<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
-    let Ok(dir) = app.path().app_data_dir() else { return true; };
-    std::fs::read_to_string(dir.join("settings.json"))
-        .ok()
-        .and_then(|c| serde_json::from_str::<serde_json::Value>(&c).ok())
-        .and_then(|j| {
-            j.get("bargeInNoWake")
-                .or_else(|| j.get("barge_in_no_wake"))
-                .and_then(|v| v.as_bool())
-        })
-        .unwrap_or(true)
+    read_bool_flag(app, "bargeInNoWake", "barge_in_no_wake", true)
 }
 
 /// Read the sttConfidenceGate flag (off unless the user turned it on).
 pub fn read_stt_confidence_gate<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
-    let Ok(dir) = app.path().app_data_dir() else { return false; };
-    std::fs::read_to_string(dir.join("settings.json"))
-        .ok()
-        .and_then(|c| serde_json::from_str::<serde_json::Value>(&c).ok())
+    read_settings_json(app)
         .and_then(|j| j.get("sttConfidenceGate").and_then(|v| v.as_bool()))
         .unwrap_or(false)
 }
 
 /// Read the ghostDepthAck flag (ghost FIFO queue depth-ACK, D5/D6).
 pub fn read_ghost_depth_ack<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
-    let dir = app.path().app_data_dir();
-    let Ok(dir) = dir else { return true; };
-    let Ok(content) = std::fs::read_to_string(dir.join("settings.json")) else { return true; };
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else { return true; };
-    json.get("ghostDepthAck")
-        .or_else(|| json.get("ghost_depth_ack"))
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true)
+    read_bool_flag(app, "ghostDepthAck", "ghost_depth_ack", true)
 }
 
 /// Read the persona tone mode ("butler" default, "friend" opt-in).
 /// Unknown values fall back to butler — tone must never break on a typo.
 pub fn read_persona_mode<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> String {
-    let dir = app.path().app_data_dir();
-    let Ok(dir) = dir else { return default_persona_mode() };
-    let Ok(content) = std::fs::read_to_string(dir.join("settings.json")) else {
-        return default_persona_mode();
-    };
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else {
-        return default_persona_mode();
-    };
-    match json
-        .get("personaMode")
-        .or_else(|| json.get("persona_mode"))
-        .and_then(|v| v.as_str())
-    {
-        Some("friend") => "friend".to_string(),
+    match read_settings_json(app).and_then(|json| {
+        json.get("personaMode")
+            .or_else(|| json.get("persona_mode"))
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+    }) {
+        Some(ref s) if s == "friend" => "friend".to_string(),
         _ => default_persona_mode(),
     }
 }
@@ -3745,6 +3697,7 @@ pub fn set_persona_mode<R: tauri::Runtime>(app: &tauri::AppHandle<R>, mode: &str
         if let Some(obj) = json.as_object_mut() {
             obj.insert("personaMode".to_string(), serde_json::Value::String(stored.clone()));
             let _ = std::fs::write(&path, serde_json::to_string_pretty(&json).unwrap_or_default());
+            invalidate_settings_cache();
         }
     }
     stored
@@ -3752,55 +3705,49 @@ pub fn set_persona_mode<R: tauri::Runtime>(app: &tauri::AppHandle<R>, mode: &str
 
 /// Read the ghostStepTimeoutMs per-step watchdog value (D7). Floor 1000ms.
 pub fn read_ghost_step_timeout_ms<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> u64 {
-    let dir = app.path().app_data_dir();
-    let Ok(dir) = dir else { return 15000; };
-    let Ok(content) = std::fs::read_to_string(dir.join("settings.json")) else { return 15000; };
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else { return 15000; };
-    json.get("ghostStepTimeoutMs")
-        .or_else(|| json.get("ghost_step_timeout_ms"))
-        .and_then(|v| v.as_u64())
-        .filter(|v| *v >= 1000)
+    read_settings_json(app)
+        .and_then(|json| {
+            json.get("ghostStepTimeoutMs")
+                .or_else(|| json.get("ghost_step_timeout_ms"))
+                .and_then(|v| v.as_u64())
+                .filter(|v| *v >= 1000)
+        })
         .unwrap_or(15000)
 }
 
 /// Read the ghostTurnGapMs inter-step gap τ (D4). Ceiling 5000ms.
 pub fn read_ghost_turn_gap_ms<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> u64 {
-    let dir = app.path().app_data_dir();
-    let Ok(dir) = dir else { return 1000; };
-    let Ok(content) = std::fs::read_to_string(dir.join("settings.json")) else { return 1000; };
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else { return 1000; };
-    json.get("ghostTurnGapMs")
-        .or_else(|| json.get("ghost_turn_gap_ms"))
-        .and_then(|v| v.as_u64())
-        .filter(|v| *v <= 5000)
+    read_settings_json(app)
+        .and_then(|json| {
+            json.get("ghostTurnGapMs")
+                .or_else(|| json.get("ghost_turn_gap_ms"))
+                .and_then(|v| v.as_u64())
+                .filter(|v| *v <= 5000)
+        })
         .unwrap_or(1000)
 }
 
 /// Read the continuationWindowSecs setting (clamped 5..=120, default 25).
 pub fn read_continuation_window_secs<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> u64 {
-    let dir = app.path().app_data_dir();
-    let Ok(dir) = dir else { return 25; };
-    let path = dir.join("settings.json");
-    let Ok(content) = std::fs::read_to_string(&path) else { return 25; };
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else { return 25; };
-    json.get("continuationWindowSecs")
-        .or_else(|| json.get("continuation_window_secs"))
-        .and_then(|v| v.as_u64())
-        .map(|v| v.clamp(5, 120))
+    read_settings_json(app)
+        .and_then(|json| {
+            json.get("continuationWindowSecs")
+                .or_else(|| json.get("continuation_window_secs"))
+                .and_then(|v| v.as_u64())
+                .map(|v| v.clamp(5, 120))
+        })
         .unwrap_or(25)
 }
 
 /// Read the followUpWindowSecs setting (0 = off, clamp 0..=20, default 6).
 pub fn read_follow_up_window_secs<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> u32 {
-    let dir = app.path().app_data_dir();
-    let Ok(dir) = dir else { return DEFAULT_FOLLOW_UP_WINDOW_SECS; };
-    let path = dir.join("settings.json");
-    let Ok(content) = std::fs::read_to_string(&path) else { return DEFAULT_FOLLOW_UP_WINDOW_SECS; };
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else { return DEFAULT_FOLLOW_UP_WINDOW_SECS; };
-    json.get("followUpWindowSecs")
-        .or_else(|| json.get("follow_up_window_secs"))
-        .and_then(|v| v.as_u64())
-        .map(|v| (v as u32).clamp(0, 20))
+    read_settings_json(app)
+        .and_then(|json| {
+            json.get("followUpWindowSecs")
+                .or_else(|| json.get("follow_up_window_secs"))
+                .and_then(|v| v.as_u64())
+                .map(|v| (v as u32).clamp(0, 20))
+        })
         .unwrap_or(DEFAULT_FOLLOW_UP_WINDOW_SECS)
 }
 
@@ -4345,6 +4292,7 @@ pub fn import_settings<R: Runtime>(app: AppHandle<R>, json_str: String) -> Resul
     let path = dir.join("settings.json");
     let pretty = serde_json::to_string_pretty(&json).map_err(|e| e.to_string())?;
     crate::memory::atomic_write(&path, pretty.as_bytes());
+    invalidate_settings_cache();
     Ok(())
 }
 
@@ -4865,5 +4813,36 @@ mod flows_default_tests {
         assert!(row.contains("def: false"), "{row}");
         let src = include_str!("commands.rs");
         assert!(src.contains("    #[serde(default)]\n    pub flows_live: bool,") || src.contains("    #[serde(default)]\r\n    pub flows_live: bool,"), "a missing key reads as off");
+    }
+}
+
+#[cfg(test)]
+mod settings_cache_tests {
+    #[test]
+    fn streamed_answers_stay_off_until_asked_for() {
+        assert!(include_str!("commands.rs").contains("read_bool_flag(app, \"streamAnswers\", \"stream_answers\", false)"));
+    }
+
+    #[test]
+    fn settings_json_cache_hits_unchanged_and_reloads_on_invalidate() {
+        let dir = std::env::temp_dir().join(format!("nexus_settings_cache_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("settings.json");
+        std::fs::write(&file, r#"{"turnEagerness":"low"}"#).unwrap();
+
+        let first = super::read_settings_json_for_dir(&dir).unwrap();
+        let second = super::read_settings_json_for_dir(&dir).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&first, &second), "second read should return cached Arc");
+        assert_eq!(second["turnEagerness"], "low");
+
+        // Same byte count ("low" vs "top") within one tick must still refresh after invalidate.
+        std::fs::write(&file, r#"{"turnEagerness":"top"}"#).unwrap();
+        super::invalidate_settings_cache();
+        let refreshed = super::read_settings_json_for_dir(&dir).unwrap();
+        assert!(!std::sync::Arc::ptr_eq(&first, &refreshed));
+        assert_eq!(refreshed["turnEagerness"], "top");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

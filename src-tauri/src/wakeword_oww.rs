@@ -5021,6 +5021,7 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
         LAST_NEURAL_FIRE_MS.store(now_ms, std::sync::atomic::Ordering::Relaxed);
         // open the cloud connections while the user is still speaking (rate-limited; never blocks this path)
         crate::router::warm_on_wake(&app);
+        crate::stt::prewarm(&app);
 
         // ── Stage-2 verifier dispatch ──────────────────────────────
         // The old body below fires immediately; it now runs ONLY when the
@@ -5108,6 +5109,11 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
         // playing must cut speech FIRST (single choke point, same as
         // the hotkey branch) — otherwise the old reply talks over the
         // new turn. Idempotent when idle: safe on every fire.
+        let was_speaking = crate::tts::speech_active()
+            || MEETING_STATE
+                .get()
+                .map(|s| s.tts_playing.load(std::sync::atomic::Ordering::Relaxed))
+                .unwrap_or(false);
         crate::orchestrator::request_barge_in("wake-fire");
         let _ = tauri::Emitter::emit(&app, "tts:stop", ());
 
@@ -5164,11 +5170,11 @@ pub fn run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
         // DAC drain first (mirror hotkey): the cut TTS tail outlives
         // stop_tts() by ~150ms. Spawned so the receiver loop never blocks.
         let app_for_wake = app.clone();
+        let drain_ms = crate::orchestrator::barge_drain_ms(was_speaking);
         tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(
-                crate::orchestrator::BARGE_DAC_DRAIN_MS,
-            ))
-            .await;
+            if drain_ms > 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(drain_ms)).await;
+            }
             // Never emit the orb events into a stage that is being rebuilt (they are
             // fire-and-forget and would be lost).
             if !crate::stage::wait_until_ready(2000).await {

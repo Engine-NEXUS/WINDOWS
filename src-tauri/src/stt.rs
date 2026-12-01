@@ -29,6 +29,38 @@ pub fn shared_client() -> &'static reqwest::Client {
     })
 }
 
+/// Non-blocking wake-time warmup for `shared_client()` (rate-limited by `router::WARM_MIN_GAP_MS`).
+/// Opens TLS to Groq on a background task while the user speaks so the first STT upload pays no handshake cost.
+pub fn prewarm<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static LAST_STT_WARM_MS: AtomicU64 = AtomicU64::new(0);
+    let _ = shared_client();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let last = LAST_STT_WARM_MS.load(Ordering::Relaxed);
+    if !crate::router::warm_due(last, now)
+        || LAST_STT_WARM_MS
+            .compare_exchange(last, now, Ordering::AcqRel, Ordering::Relaxed)
+            .is_err()
+    {
+        return;
+    }
+    let key = crate::commands::read_groq_api_key(app);
+    let local_only = crate::commands::read_local_stt_only(app);
+    if key.is_empty() || local_only {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        let _ = shared_client()
+            .get("https://api.groq.com/openai/v1/models")
+            .bearer_auth(&key)
+            .send()
+            .await;
+    });
+}
+
 pub struct SttState {
     /// Reused HTTP client — avoids building a new reqwest::Client per transcription.
     pub client: Arc<reqwest::Client>,

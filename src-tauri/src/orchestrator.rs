@@ -3555,6 +3555,11 @@ async fn process_transcript_inner<R: Runtime>(
 /// before opening the mic, preventing speaker audio from bleeding into STT capture.
 pub(crate) const BARGE_DAC_DRAIN_MS: u64 = 250;
 
+/// Drain the DAC/reverb tail only when cutting live playback; an idle wake opens the orb immediately. Pure.
+pub(crate) fn barge_drain_ms(was_speaking: bool) -> u64 {
+    if was_speaking { BARGE_DAC_DRAIN_MS } else { 0 }
+}
+
 /// Alexa-style barge-in choke point: cut speech mid-sentence, cancel the
 /// active turn, clear the TTS flag, purge queued follow-ups — in that
 /// order (audio first, bookkeeping after). Idempotent: every primitive
@@ -3940,6 +3945,20 @@ pub(crate) async fn try_stream_answer<R: Runtime>(
     StreamedTurn::Streamed(full)
 }
 
+/// Shared HTTP client for Cloudflare Worker fallback calls (reuses TLS + connection pool).
+fn worker_client() -> &'static reqwest::Client {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .timeout(Duration::from_secs(30))
+            .connect_timeout(Duration::from_secs(5))
+            .pool_idle_timeout(Duration::from_secs(90))
+            .tcp_keepalive(Duration::from_secs(60))
+            .build()
+            .expect("failed to build shared worker HTTP client")
+    })
+}
+
 async fn dispatch_to_worker_inner<R: Runtime>(
 app: AppHandle<R>,
 transcript: String,
@@ -4072,18 +4091,7 @@ counsel: bool,
     // round trip wedged the ghost hot-mic loop with zero feedback
     // (observed: 29s and 19s dead-air stalls). The frontend additionally
     // races ghost turns at 12s — this is the backstop, not the UX bound.
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        // Timeout ladder: a connect failure now costs ≤5s (was 15s).
-        // Connection-refused/DNS blips die well under 3s, so anything
-        // hanging longer is the total-timeout course — no retry there.
-        .connect_timeout(Duration::from_secs(5))
-        .build()
-        .map_err(|e| {
-            let message = format!("http client: {e}");
-            record_failure(&message);
-            message
-        })?;
+    let client = worker_client().clone();
 
     tracing::info!(
         "orchestrator: dispatching to worker: url={} request_id={}",
@@ -12899,6 +12907,17 @@ mod brain_gate_tests {
         assert!(phr.contains("is_admin()"), "phrasing generation is admin-only like classification");
         let lb = include_str!("lazy_brain.rs");
         assert!(lb.split("#[cfg(test)]").next().unwrap().contains("compare_exchange"), "the start is claimed atomically");
+    }
+
+    #[test]
+    fn barge_drain_ms_only_waits_when_cutting_speech() {
+        assert_eq!(super::barge_drain_ms(true), super::BARGE_DAC_DRAIN_MS);
+        assert_eq!(super::barge_drain_ms(false), 0);
+    }
+
+    #[test]
+    fn worker_client_reuses_one_instance() {
+        assert!(std::ptr::eq(super::worker_client(), super::worker_client()));
     }
 }
 

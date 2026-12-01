@@ -4,7 +4,7 @@
 // ack is audible waits for it to finish instead of stopping it.
 
 /** How long to hold the ack back before speaking it. */
-export const ACK_DELAY_MS = 600;
+export const ACK_DELAY_MS = 800;
 /** How long a stock ack is audible once it starts ("Right away sir." ≈ 1 s). */
 export const ACK_PLAY_MS = 1100;
 
