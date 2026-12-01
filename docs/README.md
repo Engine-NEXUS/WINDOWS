@@ -16,6 +16,8 @@
 > **Where the truth lives:** [`../AGENTS.md`](../AGENTS.md) is the engineering log — newest entries first, each with *Verify* and *Not run live* lines. These docs add design, research and plans around it. Where a document disagrees with `AGENTS.md` or the code, trust those.
 - **Session 2026-11-10/11 research and plans:** [research record](research/session-2026-11-10/README.md) (agent tracking, icons, finish announcements, caption/orb/barge-in), [production-readiness plan](testing/production-readiness-plan-2026-11-10.md), [implementation plan](features/191-production-readiness-implementation-plan.md), [change 191](changes/191-icons-finish-announcements-barge-echo-and-orb-watchdog.md). Nothing in it is a readiness promotion.
 - **Wispr Flow-grade fast understanding & safe execution (2026-11-26):** [201-wispr-flow-fast-understanding-and-safe-execution-plan.md](features/201-wispr-flow-fast-understanding-and-safe-execution-plan.md) — W0–W4 plan for Smart Turn FFT optimization, app-context STT priming, speculative safe-clause execution, and zero-deletion/effect-verified execution.
+- **Memory Core loopholes & refactor (2026-11-26):** [202-memory-core-loopholes-and-refactor-plan.md](features/202-memory-core-loopholes-and-refactor-plan.md) — audit of 7 loopholes and M5–M8 refactoring/hybrid-search plan.
+- **24/7 Personal Agent architecture & plan (2026-12-01):** [research](research/personal-ai-agent-24x7-aish-reganti-2026-12-01.md) ([video](https://youtu.be/3CxWXjuEtt4)) and [209-24x7-agent-checkpoints-heartbeat-mcp-plan.md](features/209-24x7-agent-checkpoints-heartbeat-mcp-plan.md) — P1–P5 plan for SQLite flow checkpoints, 60 s heartbeat scheduler, hybrid memory, bidirectional MCP + `SKILL.md`, and unified channel gateway.
 
 ---
 

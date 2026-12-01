@@ -1,5 +1,13 @@
 # NEXUS — Changelog
 
+## 2026-12-02 — Phone commands limited; a waiting confirmation survives a restart
+
+A command from the paired Telegram phone now passes an allow list and the normal safety checks (no closing apps from the phone). A live-flow confirmation is kept in the encrypted store, is recorded as used before anything runs, comes back as a silent card after a restart, and an approved send that did not finish is reported and never repeated. Compound command records no longer hold your words. Offline tests and a quiet in-app run only; no real WhatsApp, Telegram or restart-with-a-card test. [Record](224-phone-gate-and-crash-safe-confirmations.md).
+
+## 2026-12-01 — Latency Tier 1: zero silent barge wait, warm pools, cached settings
+
+Streamed answers stay off by default (`"streamAnswers": true` turns them on). Pruned retired `"qwen/qwen3-32b"` from `GROQ_MODELS`, raised `ACK_DELAY_MS` (`600 -> 800 ms`) with cleaner transcript deferral, skipped the `250 ms` `BARGE_DAC_DRAIN_MS` sleep on idle neural wakes, added `stt::prewarm` + `worker_client()` + hotkey/Copilot client warming, parallelized `ttsPlayer.ts` IPC prep (`Promise.all`), removed `wsBridge.ts` `120 ms` result delay, and added in-memory `SETTINGS_JSON_CACHE`. All automated suites pass (`550` Rust unit tests in both default and `owner-laptop` builds, `136` frontend files / `1394` Vitest tests, `31` script tests, `tsc` 0 errors); live `[LAT]` run pending. [Record](222-latency-tier1-optimizations.md).
+
 ## 2026-11-30 — Five older reliability fixes
 
 An unconfirmed WhatsApp send (or other change) is no longer reported as failed or re-run automatically; the offline voice cannot be unloaded under a sentence; live flows default to off everywhere; a Copilot release that never arrives no longer sticks the key; a random speech-test failure is fixed. Offline tests only. [Record](221-five-older-reliability-fixes.md).
