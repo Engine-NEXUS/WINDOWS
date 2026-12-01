@@ -25,11 +25,8 @@ center.rs: field language
 center.rs: method confirm_kind
 center.rs: method name
 center.rs: struct Receipt
-command_center.rs: constant CHECKPOINT_STALE_SECS
 command_center.rs: field transcript
 command_center.rs: function has_pending_compound
-command_center.rs: function read_checkpoint
-command_center.rs: function sweep_stale_checkpoints
 dyn_windows.rs: field hidden_title
 ghost.rs: function point_at_target
 ghost.rs: function point_off

@@ -222,6 +222,41 @@ pub struct EgressEntry {
     pub memory: String,
 }
 
+/// A confirmation waiting for the owner's yes, kept so a restart does not lose it (plan 210 P1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckpointRow {
+    pub nonce: String,
+    pub flow_id: String,
+    pub flow_hash: String,
+    pub state: String,
+    /// The saved run: holds the recipient and the message, so rows exist only in an encrypted store.
+    pub run_json: String,
+    /// Unix seconds.
+    pub created: i64,
+}
+
+pub const CHECKPOINT_PENDING: &str = "pending";
+/// The yes was given and the step may have run; never run it again.
+pub const CHECKPOINT_CLAIMED: &str = "claimed";
+/// The step ran and gave no clear answer.
+pub const CHECKPOINT_UNCONFIRMED: &str = "unconfirmed";
+/// A row dated later than this ahead of the clock is not trusted (the clock moved back).
+const CHECKPOINT_SKEW_SECS: i64 = 60;
+/// How long an unreported claimed row is kept.
+const CHECKPOINT_REPORT_SECS: i64 = 24 * 3600;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Claim {
+    /// This caller, and only this caller, may run it: the claim is on disk.
+    Claimed(CheckpointRow),
+    Expired,
+    /// Already claimed once.
+    NotPending,
+    Unknown,
+    /// The claim could not be written to disk, so nothing may run.
+    NotDurable,
+}
+
 pub struct Store {
     conn: Connection,
     /// `Some` = in-memory database persisted as a sealed snapshot.
@@ -389,6 +424,128 @@ impl Store {
         }
     }
 
+    /// Persist now and report whether the change is on disk. Without a key there is no sealed snapshot: `false`.
+    pub fn flush_durable(&self) -> bool {
+        let snap = self.snapshot.borrow();
+        let Some((path, key)) = snap.as_ref() else { return false };
+        let Ok(data) = self.conn.serialize(rusqlite::MAIN_DB) else { return false };
+        let Some(sealed) = crypto::seal(key, &data) else { return false };
+        crate::memory::atomic_write_durable(path, &sealed)
+    }
+
+    /// Keep a waiting confirmation. `true` only when it is encrypted on disk; otherwise nothing is kept.
+    pub fn checkpoint_put(&self, row: &CheckpointRow) -> bool {
+        if !self.is_encrypted() {
+            return false;
+        }
+        let added = self.conn.execute(
+            "INSERT INTO flow_checkpoints(nonce, flow_id, flow_hash, state, run_json, created, updated)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+            params![row.nonce, row.flow_id, row.flow_hash, CHECKPOINT_PENDING, row.run_json, row.created],
+        );
+        if added.is_err() {
+            return false;
+        }
+        if self.flush_durable() {
+            return true;
+        }
+        let _ = self.conn.execute("DELETE FROM flow_checkpoints WHERE nonce = ?1", params![row.nonce]);
+        false
+    }
+
+    fn checkpoint_get(&self, nonce: &str) -> Option<CheckpointRow> {
+        self.checkpoint_rows().into_iter().find(|r| r.nonce == nonce)
+    }
+
+    pub fn checkpoint_rows(&self) -> Vec<CheckpointRow> {
+        let Ok(mut stmt) = self
+            .conn
+            .prepare("SELECT nonce, flow_id, flow_hash, state, run_json, created FROM flow_checkpoints ORDER BY created, nonce")
+        else {
+            return Vec::new();
+        };
+        stmt.query_map([], |r| {
+            Ok(CheckpointRow {
+                nonce: r.get(0)?,
+                flow_id: r.get(1)?,
+                flow_hash: r.get(2)?,
+                state: r.get(3)?,
+                run_json: r.get(4)?,
+                created: r.get(5)?,
+            })
+        })
+        .map(|rows| rows.filter_map(Result::ok).collect())
+        .unwrap_or_default()
+    }
+
+    /// Take the one-time right to run a waiting confirmation. The row is marked and written to disk before `Claimed`
+    /// is returned, so a crash at any later point cannot let it run a second time.
+    pub fn checkpoint_claim(&self, nonce: &str, now: i64, ttl_secs: i64) -> Claim {
+        let Some(row) = self.checkpoint_get(nonce) else { return Claim::Unknown };
+        if row.state != CHECKPOINT_PENDING {
+            return Claim::NotPending;
+        }
+        if now.saturating_sub(row.created) > ttl_secs || row.created > now.saturating_add(CHECKPOINT_SKEW_SECS) {
+            self.checkpoint_delete(nonce);
+            return Claim::Expired;
+        }
+        let changed = self
+            .conn
+            .execute(
+                "UPDATE flow_checkpoints SET state = ?1, updated = ?2 WHERE nonce = ?3 AND state = ?4",
+                params![CHECKPOINT_CLAIMED, now, nonce, CHECKPOINT_PENDING],
+            )
+            .unwrap_or(0);
+        if changed != 1 {
+            return Claim::NotPending;
+        }
+        if !self.flush_durable() {
+            // the file still says pending and nothing has run: keep memory the same, so a later yes can try again
+            let _ = self.conn.execute(
+                "UPDATE flow_checkpoints SET state = ?1 WHERE nonce = ?2",
+                params![CHECKPOINT_PENDING, nonce],
+            );
+            return Claim::NotDurable;
+        }
+        Claim::Claimed(CheckpointRow { state: CHECKPOINT_CLAIMED.into(), ..row })
+    }
+
+    /// The claimed step gave no clear answer: remember to tell the owner after a restart.
+    pub fn checkpoint_mark_unconfirmed(&self, nonce: &str, now: i64) -> bool {
+        let _ = self.conn.execute(
+            "UPDATE flow_checkpoints SET state = ?1, updated = ?2, run_json = '' WHERE nonce = ?3",
+            params![CHECKPOINT_UNCONFIRMED, now, nonce],
+        );
+        self.flush_durable()
+    }
+
+    /// Forget a confirmation (finished, refused, or answered no). `false` = the file may still hold it.
+    pub fn checkpoint_delete(&self, nonce: &str) -> bool {
+        let n = self.conn.execute("DELETE FROM flow_checkpoints WHERE nonce = ?1", params![nonce]).unwrap_or(0);
+        n == 0 || self.flush_durable()
+    }
+
+    /// Drop waiting rows past their time, and reports nobody collected for a day.
+    pub fn checkpoint_sweep(&self, now: i64, ttl_secs: i64) -> usize {
+        let n = self
+            .conn
+            .execute(
+                "DELETE FROM flow_checkpoints
+                 WHERE (state = ?1 AND (created < ?2 OR created > ?3)) OR created < ?4",
+                params![
+                    CHECKPOINT_PENDING,
+                    now.saturating_sub(ttl_secs),
+                    now.saturating_add(CHECKPOINT_SKEW_SECS),
+                    now.saturating_sub(CHECKPOINT_REPORT_SECS)
+                ],
+            )
+            .unwrap_or(0);
+        if n > 0 {
+            self.flush_durable();
+        }
+        n
+    }
+
     /// Run several mutations and persist once.
     pub fn batch<T>(&self, f: impl FnOnce(&Self) -> T) -> T {
         self.defer.set(true);
@@ -501,6 +658,14 @@ impl Store {
                status TEXT NOT NULL);
              CREATE INDEX IF NOT EXISTS idx_action_leases_due
                ON action_leases(status, expires_at);
+             CREATE TABLE IF NOT EXISTS flow_checkpoints(
+               nonce TEXT PRIMARY KEY,
+               flow_id TEXT NOT NULL,
+               flow_hash TEXT NOT NULL,
+               state TEXT NOT NULL,
+               run_json TEXT NOT NULL,
+               created INTEGER NOT NULL,
+               updated INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS notify_events(
                event_id TEXT PRIMARY KEY,
                json TEXT NOT NULL,
@@ -623,7 +788,7 @@ impl Store {
             .query_row("SELECT COUNT(*) FROM records", [], |r| r.get(0))
             .unwrap_or(0);
         let _ = self.conn.execute_batch(
-            "DELETE FROM records; DELETE FROM records_fts; DELETE FROM audit; DELETE FROM egress; DELETE FROM corrections; DELETE FROM command_log; DELETE FROM routines; DELETE FROM routine_offers; DELETE FROM pending; DELETE FROM review_rejected; DELETE FROM entity_state; DELETE FROM notify_events;
+            "DELETE FROM records; DELETE FROM records_fts; DELETE FROM audit; DELETE FROM egress; DELETE FROM corrections; DELETE FROM command_log; DELETE FROM routines; DELETE FROM routine_offers; DELETE FROM pending; DELETE FROM review_rejected; DELETE FROM entity_state; DELETE FROM notify_events; DELETE FROM flow_checkpoints; DELETE FROM action_leases WHERE status != 'active';
              DELETE FROM meta WHERE k != 'schema_version';",
         );
         self.audit(now, "wipe", "", "", "", "", actor);
@@ -2073,5 +2238,178 @@ mod tests {
         // Wipe clears the table
         s.wipe("test", (now_ms / 1000) as i64);
         assert_eq!(s.load_notify_events(0).len(), 0);
+    }
+}
+
+#[cfg(test)]
+mod checkpoint_tests {
+    use super::*;
+
+    const KEY: Key = [3u8; 32];
+    const TTL: i64 = 600;
+    const NOW: i64 = 1_800_000_000;
+
+    fn dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("nexus_ckpt_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    fn row(nonce: &str, created: i64) -> CheckpointRow {
+        CheckpointRow {
+            nonce: nonce.into(),
+            flow_id: "mail_then_whatsapp".into(),
+            flow_hash: "h".into(),
+            state: CHECKPOINT_PENDING.into(),
+            run_json: "{\"body\":\"see you at nine\"}".into(),
+            created,
+        }
+    }
+
+    /// A restart: the store is dropped and read again from disk.
+    fn open(d: &Path) -> Store {
+        Store::open(d, Some(KEY)).unwrap()
+    }
+
+    /// Make the snapshot impossible to replace, and undo it.
+    fn block(d: &Path) -> Vec<u8> {
+        let file = d.join(ENC_FILE);
+        let bytes = std::fs::read(&file).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir_all(file.join("in_the_way")).unwrap();
+        bytes
+    }
+    fn unblock(d: &Path, bytes: Vec<u8>) {
+        let file = d.join(ENC_FILE);
+        std::fs::remove_dir_all(&file).unwrap();
+        std::fs::write(file, bytes).unwrap();
+    }
+
+    #[test]
+    fn a_waiting_confirmation_survives_a_restart_and_is_claimed_once() {
+        let d = dir("once");
+        assert!(open(&d).checkpoint_put(&row("n1", NOW)));
+        let s = open(&d);
+        assert!(matches!(s.checkpoint_claim("n1", NOW + 5, TTL), Claim::Claimed(r) if r.run_json.contains("nine")));
+        assert_eq!(s.checkpoint_claim("n1", NOW + 6, TTL), Claim::NotPending);
+        drop(s);
+        // a crash right after the claim: it can never be claimed again
+        let s = open(&d);
+        assert_eq!(s.checkpoint_claim("n1", NOW + 7, TTL), Claim::NotPending);
+        assert_eq!(s.checkpoint_rows()[0].state, CHECKPOINT_CLAIMED);
+        assert!(s.checkpoint_delete("n1"));
+        drop(s);
+        assert_eq!(open(&d).checkpoint_claim("n1", NOW + 8, TTL), Claim::Unknown);
+        // nothing of the message is readable on disk
+        let disk = std::fs::read(d.join(ENC_FILE)).unwrap();
+        assert!(!disk.windows(11).any(|w| w == b"see you at "));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn old_future_and_unknown_tokens_run_nothing() {
+        let d = dir("expiry");
+        let s = open(&d);
+        assert!(s.checkpoint_put(&row("old", NOW - TTL - 1)));
+        assert!(s.checkpoint_put(&row("edge", NOW - TTL)));
+        assert!(s.checkpoint_put(&row("future", NOW + 3_600)));
+        assert_eq!(s.checkpoint_claim("old", NOW, TTL), Claim::Expired);
+        assert_eq!(s.checkpoint_claim("future", NOW, TTL), Claim::Expired);
+        assert_eq!(s.checkpoint_claim("never", NOW, TTL), Claim::Unknown);
+        assert!(matches!(s.checkpoint_claim("edge", NOW, TTL), Claim::Claimed(_)));
+        drop(s);
+        assert_eq!(open(&d).checkpoint_claim("old", NOW, TTL), Claim::Unknown, "an expired row is removed from disk");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_claim_that_cannot_reach_the_disk_is_refused() {
+        let d = dir("disk");
+        let s = open(&d);
+        assert!(s.checkpoint_put(&row("n1", NOW)));
+        let bytes = block(&d);
+        assert_eq!(s.checkpoint_claim("n1", NOW, TTL), Claim::NotDurable);
+        assert!(!s.checkpoint_put(&row("n2", NOW)), "a row that is not on disk is not kept");
+        assert_eq!(s.checkpoint_rows().len(), 1);
+        assert_eq!(s.checkpoint_rows()[0].state, CHECKPOINT_PENDING);
+        assert!(!s.checkpoint_delete("n1"), "and a delete that did not reach the disk says so");
+        unblock(&d, bytes);
+        assert!(matches!(open(&d).checkpoint_claim("n1", NOW, TTL), Claim::Claimed(_)), "the file still said pending");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn nothing_is_kept_without_encryption() {
+        let memory = Store::open_in_memory().unwrap();
+        assert!(!memory.checkpoint_put(&row("n1", NOW)) && memory.checkpoint_rows().is_empty());
+        let d = dir("plain");
+        let plain = Store::open(&d, None).unwrap();
+        assert!(!plain.checkpoint_put(&row("n1", NOW)) && plain.checkpoint_rows().is_empty());
+        // not even for a moment: the database and its journal never held the message
+        for entry in std::fs::read_dir(&d).unwrap().flatten() {
+            let disk = std::fs::read(entry.path()).unwrap_or_default();
+            assert!(!disk.windows(11).any(|w| w == b"see you at "), "{:?}", entry.path());
+        }
+        drop(plain);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_sweep_drops_stale_waits_and_keeps_recent_reports() {
+        let d = dir("sweep");
+        let s = open(&d);
+        for (n, created) in [("stale", NOW - TTL - 1), ("fresh", NOW - 10), ("report", NOW - TTL - 100), ("ancient", NOW - 25 * 3600)] {
+            assert!(s.checkpoint_put(&row(n, created)));
+        }
+        for n in ["report", "ancient"] {
+            s.conn.execute("UPDATE flow_checkpoints SET state = 'claimed' WHERE nonce = ?1", params![n]).unwrap();
+        }
+        assert_eq!(s.checkpoint_sweep(NOW, TTL), 2);
+        drop(s);
+        let left: Vec<String> = open(&d).checkpoint_rows().into_iter().map(|r| r.nonce).collect();
+        assert_eq!(left, vec!["report".to_string(), "fresh".to_string()]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_unclear_end_is_remembered_without_the_message() {
+        let d = dir("unclear");
+        let s = open(&d);
+        assert!(s.checkpoint_put(&row("n1", NOW)));
+        assert!(matches!(s.checkpoint_claim("n1", NOW, TTL), Claim::Claimed(_)));
+        assert!(s.checkpoint_mark_unconfirmed("n1", NOW + 1));
+        drop(s);
+        let s = open(&d);
+        let r = &s.checkpoint_rows()[0];
+        assert_eq!((r.state.as_str(), r.run_json.as_str()), (CHECKPOINT_UNCONFIRMED, ""));
+        assert_eq!(s.checkpoint_claim("n1", NOW + 2, TTL), Claim::NotPending);
+        // a late second yes must not clear away a report the owner has not heard yet
+        assert_eq!(s.checkpoint_claim("n1", NOW + TTL + 100, TTL), Claim::NotPending);
+        assert_eq!(s.checkpoint_rows().len(), 1);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn forget_everything_erases_checkpoints_and_finished_blocks_but_not_an_owed_unblock() {
+        let d = dir("wipe");
+        let s = open(&d);
+        assert!(s.checkpoint_put(&row("n1", NOW)));
+        for (id, status) in [("owed", "active"), ("done", "completed"), ("bad", "failed")] {
+            s.conn
+                .execute(
+                    "INSERT INTO action_leases VALUES(?1, 'block', 'someone', 'whatsapp', 'x', 1, 1, ?2)",
+                    params![id, status],
+                )
+                .unwrap();
+        }
+        s.wipe("user", NOW);
+        drop(s);
+        let s = open(&d);
+        assert!(s.checkpoint_rows().is_empty());
+        let left: Vec<String> = s.list_active_action_leases().unwrap().into_iter().map(|l| l.id).collect();
+        assert_eq!(left, vec!["owed".to_string()]);
+        let total: i64 = s.conn.query_row("SELECT COUNT(*) FROM action_leases", [], |r| r.get(0)).unwrap();
+        assert_eq!(total, 1);
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

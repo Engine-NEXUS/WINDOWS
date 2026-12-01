@@ -169,27 +169,19 @@ pub struct PendingCompound {
 
 static PENDING_COMPOUND: Mutex<Option<PendingCompound>> = Mutex::new(None);
 
-// ─── Durable execution: crash-safe checkpoints (B5) ────────────────
-// After every loop iteration the plan state is written to
-// `compound_<task_id>.json` under the app data dir. A crash leaves the
-// record behind (no silent loss); stale files (>1h) are swept on boot
-// with a log line. Clean completion and confirmation-pause clear the
-// file (confirmation resume stays owned by PENDING_COMPOUND).
+// ─── Crash records of multi-step commands (B5) ──────────────────────
+// While a plan runs, `compound_<task_id>.json` says how far it got. It holds none of the owner's words or the
+// results (it is a plain file), nothing resumes from it, and every one is removed at the next start. Clean
+// completion and confirmation-pause remove it (confirmation resume stays owned by PENDING_COMPOUND).
 
-/// On-disk checkpoint record.
+/// On-disk record: progress only.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PlanCheckpoint {
     pub task_id: String,
-    pub transcript: String,
-    pub steps: Vec<PlanStep>,
-    pub results: Vec<StepResult>,
+    pub steps_total: usize,
     pub next_index: usize,
     pub updated_at: i64,
 }
-
-/// Checkpoints older than this are swept on boot.
-#[allow(dead_code)]
-pub const CHECKPOINT_STALE_SECS: i64 = 3600;
 
 fn sanitize_task_id(task_id: &str) -> String {
     task_id
@@ -203,7 +195,7 @@ fn checkpoint_path(app_data_dir: &std::path::Path, task_id: &str) -> std::path::
     app_data_dir.join(format!("compound_{}.json", sanitize_task_id(task_id)))
 }
 
-/// Write the current plan state. Best-effort — failures only warn.
+/// Write how far the plan got. Best-effort — failures only warn.
 pub fn write_checkpoint(
     app_data_dir: &std::path::Path,
     plan: &TaskPlan,
@@ -211,9 +203,7 @@ pub fn write_checkpoint(
 ) {
     let cp = PlanCheckpoint {
         task_id: plan.task_id.clone(),
-        transcript: plan.transcript.clone(),
-        steps: plan.steps.clone(),
-        results: plan.results.clone(),
+        steps_total: plan.steps.len(),
         next_index,
         updated_at: chrono::Utc::now().timestamp(),
     };
@@ -227,48 +217,26 @@ pub fn write_checkpoint(
     }
 }
 
-/// Delete a task's checkpoint (clean completion / confirmation-pause).
+/// Delete a task's record (clean completion / confirmation-pause).
 pub fn clear_checkpoint(app_data_dir: &std::path::Path, task_id: &str) {
     let _ = std::fs::remove_file(checkpoint_path(app_data_dir, task_id));
 }
 
-/// Read a checkpoint back (roundtrip / future resume UI).
-#[allow(dead_code)]
-pub fn read_checkpoint(
-    app_data_dir: &std::path::Path,
-    task_id: &str,
-) -> Option<PlanCheckpoint> {
-    let content = std::fs::read_to_string(checkpoint_path(app_data_dir, task_id)).ok()?;
-    serde_json::from_str(&content).ok()
-}
-
-/// Delete checkpoints older than CHECKPOINT_STALE_SECS. Returns count.
-/// Called once on boot — a crash never auto-executes, it only leaves a
-/// record that is swept here with a log line.
-#[allow(dead_code)]
-pub fn sweep_stale_checkpoints(app_data_dir: &std::path::Path) -> usize {
-    let now = chrono::Utc::now().timestamp();
+/// At start-up every record is from a run that ended: remove them all (older builds wrote the owner's words into
+/// them). Returns how many were removed.
+pub fn sweep_checkpoints_at_start(app_data_dir: &std::path::Path) -> usize {
     let Ok(entries) = std::fs::read_dir(app_data_dir) else {
         return 0;
     };
     let mut swept = 0;
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
-        if !name.starts_with("compound_") || !name.ends_with(".json") {
-            continue;
-        }
-        let path = entry.path();
-        let stale = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|c| serde_json::from_str::<PlanCheckpoint>(&c).ok())
-            .map(|cp| now - cp.updated_at > CHECKPOINT_STALE_SECS)
-            .unwrap_or(true);
-        if stale && std::fs::remove_file(&path).is_ok() {
+        if name.starts_with("compound_") && name.ends_with(".json") && std::fs::remove_file(entry.path()).is_ok() {
             swept += 1;
         }
     }
     if swept > 0 {
-        tracing::info!("command_center: swept {} stale compound checkpoint(s)", swept);
+        tracing::info!("command_center: removed {} record(s) of interrupted multi-step commands", swept);
     }
     swept
 }
@@ -1793,43 +1761,32 @@ mod tests {
     }
 
     #[test]
-    fn test_checkpoint_roundtrip() {
+    fn a_crash_record_holds_progress_and_none_of_the_words() {
         let d = tmpdir("roundtrip");
         let plan = build_plan("open chrome then search for cats", "t-ckpt").unwrap();
         write_checkpoint(&d, &plan, 1);
-        let cp = read_checkpoint(&d, "t-ckpt").expect("checkpoint readable");
-        assert_eq!(cp.task_id, "t-ckpt");
-        assert_eq!(cp.steps.len(), 2);
-        assert_eq!(cp.next_index, 1);
-        assert_eq!(cp.transcript, "open chrome then search for cats");
+        let text = std::fs::read_to_string(checkpoint_path(&d, "t-ckpt")).unwrap();
+        for word in ["chrome", "cats", "search"] {
+            assert!(!text.to_lowercase().contains(word), "{word}: {text}");
+        }
+        let cp: PlanCheckpoint = serde_json::from_str(&text).unwrap();
+        assert_eq!((cp.task_id.as_str(), cp.steps_total, cp.next_index), ("t-ckpt", 2, 1));
         clear_checkpoint(&d, "t-ckpt");
-        assert!(read_checkpoint(&d, "t-ckpt").is_none());
+        assert!(!checkpoint_path(&d, "t-ckpt").exists());
         let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
-    fn test_checkpoint_sweep_stale() {
+    fn every_old_record_is_removed_at_start_and_nothing_else() {
         let d = tmpdir("sweep");
-        let plan = build_plan("open chrome then search for cats", "t-stale").unwrap();
+        let plan = build_plan("open chrome then search for cats", "t-old").unwrap();
         write_checkpoint(&d, &plan, 0);
-        // Backdate the checkpoint beyond the stale window.
-        let path = checkpoint_path(&d, "t-stale");
-        let mut cp = read_checkpoint(&d, "t-stale").unwrap();
-        cp.updated_at -= CHECKPOINT_STALE_SECS + 10;
-        std::fs::write(&path, serde_json::to_string_pretty(&cp).unwrap()).unwrap();
-        assert_eq!(sweep_stale_checkpoints(&d), 1);
-        assert!(read_checkpoint(&d, "t-stale").is_none());
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn test_checkpoint_sweep_keeps_fresh() {
-        let d = tmpdir("fresh");
-        let plan = build_plan("open chrome then search for cats", "t-fresh").unwrap();
-        write_checkpoint(&d, &plan, 0);
-        assert_eq!(sweep_stale_checkpoints(&d), 0);
-        assert!(read_checkpoint(&d, "t-fresh").is_some());
-        clear_checkpoint(&d, "t-fresh");
+        std::fs::write(d.join("compound_older.json"), r#"{"transcript":"send mum my address"}"#).unwrap();
+        std::fs::write(d.join("settings.json"), "{}").unwrap();
+        assert_eq!(sweep_checkpoints_at_start(&d), 2);
+        assert!(d.join("settings.json").exists());
+        assert_eq!(sweep_checkpoints_at_start(&d), 0);
+        assert!(include_str!("lib.rs").contains("command_center::sweep_checkpoints_at_start("));
         let _ = std::fs::remove_dir_all(&d);
     }
 

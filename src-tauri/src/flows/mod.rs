@@ -13,7 +13,7 @@ use std::sync::OnceLock;
 
 pub(crate) mod live;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::action_kernel::Risk;
 use crate::memcore::store::Trust;
@@ -713,6 +713,90 @@ impl FlowRun {
     }
 }
 
+// ─── Saving a paused run (plan 210 P1) ─────────────────────────────────
+
+#[derive(Serialize, Deserialize)]
+struct SavedValue {
+    text: String,
+    trust: String,
+    origin: String,
+}
+
+/// A run waiting for its yes, as written to the encrypted store. Whether it was approved is never saved.
+#[derive(Serialize, Deserialize)]
+pub(crate) struct SavedRun {
+    flow_id: String,
+    flow_hash: String,
+    slots: BTreeMap<String, SavedValue>,
+    outputs: BTreeMap<String, BTreeMap<String, SavedValue>>,
+    next: usize,
+}
+
+impl SavedRun {
+    pub(crate) fn flow_id(&self) -> &str {
+        &self.flow_id
+    }
+    pub(crate) fn flow_hash(&self) -> &str {
+        &self.flow_hash
+    }
+}
+
+/// Changes when anything about a flow's definition changes, so an update cannot replay a run into a different flow.
+fn flow_hash(flow: &Flow) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(format!("{flow:?}").as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn save_values(values: &BTreeMap<String, Value>) -> BTreeMap<String, SavedValue> {
+    values
+        .iter()
+        .map(|(k, v)| (k.clone(), SavedValue { text: v.text.clone(), trust: v.trust.as_str().to_string(), origin: v.origin.clone() }))
+        .collect()
+}
+
+fn restore_values(values: BTreeMap<String, SavedValue>) -> BTreeMap<String, Value> {
+    values
+        .into_iter()
+        .map(|(k, v)| {
+            // an unknown word is never read as trusted
+            let trust = [Trust::UserSaid, Trust::UserOwned, Trust::Derived]
+                .into_iter()
+                .find(|t| t.as_str() == v.trust)
+                .unwrap_or(Trust::Untrusted);
+            (k, Value { text: v.text, trust, origin: v.origin })
+        })
+        .collect()
+}
+
+impl FlowRun {
+    pub(crate) fn save(&self) -> SavedRun {
+        SavedRun {
+            flow_id: self.flow.id.clone(),
+            flow_hash: flow_hash(&self.flow),
+            slots: save_values(&self.slots),
+            outputs: self.outputs.iter().map(|(k, v)| (k.clone(), save_values(v))).collect(),
+            next: self.next,
+        }
+    }
+
+    /// The saved run, unapproved, if its flow is unchanged and it is still waiting for a yes that may be given: the
+    /// trust rules run again on every value.
+    pub(crate) fn restore(saved: SavedRun, flows: &[Flow]) -> Option<FlowRun> {
+        let flow = flows.iter().find(|f| f.id == saved.flow_id)?.clone();
+        if flow_hash(&flow) != saved.flow_hash {
+            return None;
+        }
+        let run = FlowRun {
+            flow,
+            slots: restore_values(saved.slots),
+            outputs: saved.outputs.into_iter().map(|(k, v)| (k, restore_values(v))).collect(),
+            next: saved.next,
+            confirmed: false,
+        };
+        matches!(run.next_action(), Next::Confirm { .. }).then_some(run)
+    }
+}
+
 /// One step of work for the caller to perform.
 pub enum Next {
     Run { cap: &'static str, inputs: BTreeMap<String, Value> },
@@ -1145,5 +1229,74 @@ mod tests {
         assert!(matches!(run.advance(&DryRunner), Progress::Confirm { .. }));
         run.approve();
         assert!(matches!(run.advance(&DryRunner), Progress::Failed { .. }));
+    }
+}
+
+#[cfg(test)]
+mod saved_run_tests {
+    use super::*;
+
+    fn waiting() -> FlowRun {
+        let flow = builtin().iter().find(|f| f.id == "mail_then_whatsapp").cloned().unwrap();
+        let said = |k: &str, v: &str| (k.to_string(), v.to_string());
+        let slots = BTreeMap::from([said("contact", "Ravi"), said("contact_number", "919876543210"), said("body", "see you")]);
+        let mut run = FlowRun::new(flow, &slots);
+        let mail = |k: &str| (k.to_string(), Value { text: "m".into(), trust: Trust::Untrusted, origin: "an email".into() });
+        run.record(BTreeMap::from([mail("summary"), mail("ref")]));
+        assert!(matches!(run.next_action(), Next::Confirm { .. }));
+        run
+    }
+
+    fn round_trip(saved: &SavedRun) -> SavedRun {
+        serde_json::from_str(&serde_json::to_string(saved).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_restored_run_asks_again_even_if_it_had_been_approved() {
+        let mut run = waiting();
+        let Next::Confirm { read_back, .. } = run.next_action() else { panic!() };
+        run.approve();
+        let back = FlowRun::restore(round_trip(&run.save()), builtin()).expect("restores");
+        match back.next_action() {
+            Next::Confirm { read_back: again, .. } => assert_eq!(again, read_back),
+            _ => panic!("a restored run must ask"),
+        }
+        assert_eq!(back.outputs.len(), 1);
+        assert!(back.outputs.values().next().unwrap().values().all(|v| v.trust == Trust::Untrusted && v.origin == "an email"));
+    }
+
+    #[test]
+    fn a_changed_or_unknown_flow_is_not_restored() {
+        let mut changed = round_trip(&waiting().save());
+        changed.flow_hash = "0".repeat(64);
+        assert!(FlowRun::restore(changed, builtin()).is_none());
+        let mut gone = round_trip(&waiting().save());
+        gone.flow_id = "no_such_flow".into();
+        assert!(FlowRun::restore(gone, builtin()).is_none());
+        let mut edited = builtin().to_vec();
+        edited.iter_mut().for_each(|f| f.description.push('.'));
+        assert!(FlowRun::restore(round_trip(&waiting().save()), &edited).is_none());
+    }
+
+    #[test]
+    fn trust_rules_run_again_on_restore() {
+        for word in ["untrusted", "something_new"] {
+            let mut saved = round_trip(&waiting().save());
+            saved.slots.get_mut("contact_number").unwrap().trust = word.into();
+            assert!(FlowRun::restore(saved, builtin()).is_none(), "{word}: a number that is not the user's own");
+        }
+        let mut saved = round_trip(&waiting().save());
+        saved.slots.get_mut("contact").unwrap().origin = "an email".into();
+        assert!(FlowRun::restore(saved, builtin()).is_none());
+    }
+
+    #[test]
+    fn only_a_run_waiting_for_a_yes_is_restored() {
+        let flow = builtin().iter().find(|f| f.id == "mail_then_maps").cloned().unwrap();
+        let fresh = FlowRun::new(flow, &BTreeMap::new());
+        assert!(FlowRun::restore(fresh.save(), builtin()).is_none(), "its next step only reads");
+        let mut past = waiting().save();
+        past.next = 99;
+        assert!(FlowRun::restore(past, builtin()).is_none());
     }
 }
