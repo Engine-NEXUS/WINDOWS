@@ -558,6 +558,12 @@ pub(crate) fn cursor_pos() -> Option<(i32, i32)> {
     None
 }
 
+/// Where the mouse is, in physical screen pixels (the wake orb uses it to step out of the way). None off Windows.
+#[tauri::command]
+pub fn stage_cursor_pos() -> Option<(i32, i32)> {
+    cursor_pos()
+}
+
 /// Hitbox loop: adaptive cursor poll toggling click-through. Whole stage
 /// ignores the cursor unless it sits inside a registered hitbox (the
 /// documented Tauri workaround for per-pixel-alpha hit-testing, which

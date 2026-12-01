@@ -429,6 +429,9 @@ export interface FinishSpokenResultOptions {
   spokenText?: string;
 }
 
+/** Request ids of the line that says hands-free typing is ready (typing.rs `START_REQUEST_PREFIX`). */
+const TYPING_START_PREFIX = "typing_start_";
+
 /**
  * Complete a spoken result turn. Called when result TTS finishes (or fails).
  * Returns true when this turn was still current and the orb was reset;
@@ -445,6 +448,12 @@ export function finishSpokenResult(spokenFor: string, opts?: FinishSpokenResultO
   const store = useAssistant.getState();
   store.setLoadingVisible(false);
   store.setVisible(true); // brief beat, mirrors the `done` handler
+  if (spokenFor.startsWith(TYPING_START_PREFIX)) {
+    // The microphone opens now: show it, and neither reset nor hide the orb underneath it.
+    store.setState("listening");
+    void signalOrchestratorDone(spokenFor);
+    return true;
+  }
   const isGhost = store.ghostActive;
   // Phase 4 cadence: ghost turns reopen the mic at 250ms (the hot-mic
   // loop owns the gap from here); normal turns keep the 150ms beat.

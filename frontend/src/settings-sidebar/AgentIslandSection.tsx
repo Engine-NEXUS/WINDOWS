@@ -10,6 +10,7 @@ interface IslandSettings {
   agentAutoHook: boolean;
   agentIslandHideWatched: boolean;
   agentIslandScale: number;
+  agentNotices: "quiet" | "all";
 }
 
 const DEFAULTS: IslandSettings = {
@@ -20,6 +21,7 @@ const DEFAULTS: IslandSettings = {
   agentAutoHook: true,
   agentIslandHideWatched: true,
   agentIslandScale: SCALE_DEFAULT,
+  agentNotices: "quiet",
 };
 
 interface AgentRow {
@@ -74,6 +76,7 @@ export function AgentIslandSection() {
           agentAutoHook: r.agentAutoHook ?? DEFAULTS.agentAutoHook,
           agentIslandHideWatched: r.agentIslandHideWatched ?? DEFAULTS.agentIslandHideWatched,
           agentIslandScale: clampScale(r.agentIslandScale ?? DEFAULTS.agentIslandScale),
+          agentNotices: r.agentNotices === "all" ? "all" : "quiet",
         }),
       )
       .catch(() => {});
@@ -118,6 +121,16 @@ export function AgentIslandSection() {
           {busy ? "Connecting…" : "Connect now"}
         </button>
       </div>
+      <label className="setting-row">
+        <div>
+          <div className="setting-label">When an agent finishes</div>
+          <div className="setting-desc">Quiet: NEXUS only says "Claude Code has finished, sir", and only when you are not looking at that agent (or when you asked it to tell you). No pop-up card on the right. The island and its Allow / Deny card stay. "Everything" also shows a card on the right.</div>
+        </div>
+        <select value={s.agentNotices} onChange={(e) => save("agentNotices", e.target.value === "all" ? "all" : "quiet")}>
+          <option value="quiet">Say it only</option>
+          <option value="all">Say it and show a card</option>
+        </select>
+      </label>
       <label className="setting-row">
         <div>
           <div className="setting-label">Show running agents</div>

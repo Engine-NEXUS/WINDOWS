@@ -409,11 +409,11 @@ impl TtsState {
     }
 }
 
-/// Unload the local engine globally (called by the network monitor after 10 min of stable network).
-pub async fn unload_local_global() {
-    if let Some(engine) = GLOBAL_KOKORO_ENGINE.get() {
-        crate::tts_kokoro::unload(engine).await;
-    }
+/// Free the local engine if the unload policy still says so once the engine is held (called by the network
+/// monitor). True when it was freed.
+pub async fn unload_local_if_due() -> bool {
+    let Some(engine) = GLOBAL_KOKORO_ENGINE.get() else { return false };
+    crate::tts_kokoro::unload_if(engine, crate::tts_network::should_unload_local, crate::tts_network::mark_local_freed).await
 }
 
 /// Handle to the shared local engine (swap worker / startup sync).
@@ -426,9 +426,14 @@ async fn synthesize_local(text: &str) -> Result<(Vec<f32>, u32, CaptionTrack), S
     let engine = GLOBAL_KOKORO_ENGINE
         .get()
         .ok_or_else(|| "local TTS engine unavailable".to_string())?;
-    crate::tts_kokoro::ensure_loaded(engine).await?;
-    crate::tts_network::mark_local_loaded();
-    let (samples, sr) = crate::tts_kokoro::synthesize(engine, text, 1.0).await?;
+    // busy from here: the monitor must not free the engine under this line
+    crate::tts_network::mark_local_used();
+    let (samples, sr) = crate::tts_kokoro::retry_if_unloaded(|| async move {
+        crate::tts_kokoro::ensure_loaded(engine).await?;
+        crate::tts_network::mark_local_loaded();
+        crate::tts_kokoro::synthesize(engine, text, 1.0).await
+    })
+    .await?;
     let total_ms = samples.len() as u64 * 1000 / (sr as u64).max(1);
     let words = estimate_words(text, total_ms);
     let envelope = compute_envelope(&samples, sr, ENVELOPE_FRAME_MS);
@@ -479,6 +484,8 @@ pub(crate) const CACHED_PHRASES: &[&str] = &[
     "Welcome back, sir",
     "Good to have you back, sir",
     "Shutting down, sir. See you soon",
+    "Ghostwriter on, sir",
+    "Ghostwriter initialized, sir",
     // The fixed acknowledgements of `orchestrator::ack_for` (the ones that name no PR, repo or query). Without these
     // each was synthesised by the cloud voice on the turn itself; a test pins that none is missing.
     "CodeRabbit active pull requests, sir",
@@ -913,8 +920,9 @@ pub async fn speak_text(
     // Release lease
     drop(volume_lease);
 
-    // Grace period
-    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    // Grace period (short for the typing start line: the user speaks as soon as it ends)
+    let tail = crate::typing::speech_tail(request_id.as_deref()).unwrap_or(std::time::Duration::from_millis(500));
+    tokio::time::sleep(tail).await;
     meeting.set_tts_playing(false);
 
     play_result
@@ -1333,6 +1341,7 @@ async fn play_audio(
                         if TTS_GENERATION.load(Ordering::SeqCst) > my_generation { return Ok(()); }
                         crate::latency::first_audio();
                         let _ = app.emit("tts:caption", &caption);
+                        crate::barge_gate::push_render_audio(sample_rate, &audio);
                         let source = SamplesBuffer::new(1, sample_rate, audio);
                         sink.append(source);
 
@@ -1902,6 +1911,7 @@ async fn play_audio_streamed(
                         let _ = app.emit("tts:caption", &caption);
                         cumulative_ms += caption.total_ms;
                         queued_ms.push_back(caption.total_ms);
+                        crate::barge_gate::push_render_audio(sr, &audio);
                         sink.append(SamplesBuffer::new(1, sr, audio));
                     }
                     // Drain the producer channel (blocking recv is fine here —
@@ -1950,6 +1960,7 @@ async fn play_audio_streamed(
                                 crate::speech_sync::chunk(my_generation as u64, caption.clone());
                                 cumulative_ms += caption.total_ms;
                                 queued_ms.push_back(caption.total_ms);
+                                crate::barge_gate::push_render_audio(sr, &audio);
                                 sink.append(SamplesBuffer::new(1, sr, audio));
                             }
                             None => break,
@@ -2200,6 +2211,7 @@ where
             }
             *cumulative += own_ms + NARRATION_GAP_MS;
             durations.push(own_ms + NARRATION_GAP_MS);
+            crate::barge_gate::push_render_audio(sr, &audio);
             sink.append(SamplesBuffer::new(1, sr, audio));
             *appended += 1;
         };

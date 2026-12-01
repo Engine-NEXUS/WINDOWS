@@ -21,18 +21,21 @@ export function resourceMap(resources) {
   return mapped;
 }
 export function options(args = []) {
-  const result = { profile: 'contributor', yes: false, admin: false };
+  const result = { profile: 'contributor', yes: false, admin: false, ownerLaptop: false };
   for (let i = 0; i < args.length; i++) {
     if (['--profile', '--target', '--bundles'].includes(args[i]) && (!args[i + 1] || args[i + 1].startsWith('--'))) throw new Error(`Missing value for ${args[i]}`);
     if (args[i] === '--profile') result.profile = args[++i];
     else if (args[i] === '--yes') result.yes = true;
     else if (args[i] === '--admin-brain') result.admin = true;
+    else if (args[i] === '--owner-laptop') result.ownerLaptop = true;
     else if (args[i] === '--target') result.target = args[++i];
     else if (args[i] === '--bundles') result.bundles = args[++i];
     else throw new Error(`Unknown option ${args[i]}. Build explicitly before start; --build is not supported.`);
   }
   if (!['contributor', 'personal'].includes(result.profile)) throw new Error('Profile must be contributor or personal.');
   if (result.admin && result.profile !== 'personal') throw new Error('--admin-brain requires --profile personal.');
+  // --owner-laptop works in either profile: the app still checks the laptop's hardware before doing anything, and
+  // only personal builds can be packaged for other machines.
   if (result.target && !/^(aarch64|x86_64)-(apple-darwin|pc-windows-msvc|unknown-linux-gnu)$/.test(result.target)) throw new Error('Unsupported packaging target.');
   if (result.bundles && !/^(nsis|msi|dmg|app|appimage|deb|rpm)(,(nsis|msi|dmg|app|appimage|deb|rpm))*$/.test(result.bundles)) throw new Error('Unsupported bundle format.');
   return result;
@@ -47,7 +50,11 @@ export function configuration(root, opt, platform = process.platform, arch = pro
     plugins: { 'deep-link': { desktop: { schemes: [opt.profile === 'contributor' ? 'nexus-dev' : 'nexus'] } } } };
   const baseConfig = join(root, 'src-tauri', 'tauri.conf.json');
   if (existsSync(baseConfig)) config.bundle.resources = resourceMap(JSON.parse(readFileSync(baseConfig, 'utf8')).bundle.resources);
-  const features = [...(opt.profile === 'contributor' ? ['contributor'] : []), ...(opt.admin ? ['admin-brain'] : [])];
+  const features = [
+    ...(opt.profile === 'contributor' ? ['contributor'] : []),
+    ...(opt.admin ? ['admin-brain'] : []),
+    ...(opt.ownerLaptop ? ['owner-laptop'] : []),
+  ];
   return { ...opt, id, targetDir, python, config, platform, arch, features,
     binary: join(targetDir, 'release', platform === 'win32' ? 'nexus.exe' : 'nexus'),
     metadata: { profile: opt.profile, features: ['custom-protocol', ...features], platform, arch, targetDir,

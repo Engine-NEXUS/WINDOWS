@@ -25,7 +25,7 @@ use parking_lot::RwLock;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use tract_onnx::prelude::*;
 
 /// Fixed sequence length the model was exported with (both heads assume
@@ -43,6 +43,50 @@ struct NluModel {
 
 static MODEL: Lazy<RwLock<Option<Arc<NluModel>>>> = Lazy::new(|| RwLock::new(None));
 static INIT_ATTEMPTED: AtomicBool = AtomicBool::new(false);
+static LAST_USED_MS: AtomicU64 = AtomicU64::new(0);
+
+fn mono_ms() -> u64 {
+    static EPOCH: Lazy<std::time::Instant> = Lazy::new(std::time::Instant::now);
+    EPOCH.elapsed().as_millis().max(1) as u64
+}
+
+fn touch_used() {
+    LAST_USED_MS.store(mono_ms(), Ordering::Relaxed);
+}
+
+/// Pure idle-unload predicate for the in-process NLU model.
+pub fn should_unload_idle(loaded: bool, last_used_ms: u64, now_ms: u64, max_idle_ms: u64) -> bool {
+    loaded && last_used_ms > 0 && now_ms.saturating_sub(last_used_ms) >= max_idle_ms
+}
+
+/// Drop the cached NLU model if it has been idle for at least `max_idle`, freeing ~23–42 MB.
+/// Safe to call periodically; reloads lazily if an offline turn needs it later.
+pub fn unload_if_idle(max_idle: std::time::Duration) -> bool {
+    let loaded = MODEL.read().is_some();
+    if !should_unload_idle(
+        loaded,
+        LAST_USED_MS.load(Ordering::Relaxed),
+        mono_ms(),
+        max_idle.as_millis() as u64,
+    ) {
+        return false;
+    }
+    let _load = LOAD_LOCK.lock();
+    // Re-check under LOAD_LOCK in case another thread just used/reloaded it.
+    if !should_unload_idle(
+        MODEL.read().is_some(),
+        LAST_USED_MS.load(Ordering::Relaxed),
+        mono_ms(),
+        max_idle.as_millis() as u64,
+    ) {
+        return false;
+    }
+    *MODEL.write() = None;
+    INIT_ATTEMPTED.store(false, Ordering::SeqCst);
+    LAST_USED_MS.store(0, Ordering::Relaxed);
+    tracing::info!("nlu_local: unloaded idle BERT-Mini model to free RAM");
+    true
+}
 
 /// Best-effort stand-in for `app.path().resource_dir()` without needing an
 /// AppHandle threaded through the call chain. On Windows, Tauri v2's
@@ -225,19 +269,39 @@ fn get_model() -> Option<Arc<NluModel>> {
         return MODEL.read().as_ref().cloned();
     }
     let loaded = load_model();
+    if loaded.is_some() {
+        touch_used();
+    }
     *MODEL.write() = loaded.clone();
     loaded
 }
 
-/// Force a fresh load from disk, replacing whatever is cached. Called by
-/// the OTA model updater (`nlu_update.rs`) after a successful download —
-/// the in-process equivalent of the old Python server's `POST /reload`.
+/// Take up a newly downloaded model. Called by the OTA model updater (`nlu_update.rs`) after a successful
+/// download. A model in use is replaced from disk; one that is not loaded stays unloaded and the next command
+/// reads the new files (loading it here would hold its memory with nothing to start the idle clock).
 pub fn reload() -> bool {
-    let loaded = load_model();
-    let ok = loaded.is_some();
-    *MODEL.write() = loaded;
-    INIT_ATTEMPTED.store(true, Ordering::SeqCst);
-    ok
+    let _load = LOAD_LOCK.lock();
+    let in_use = MODEL.read().is_some();
+    match after_update(in_use, load_model) {
+        None => {
+            INIT_ATTEMPTED.store(false, Ordering::SeqCst);
+            true
+        }
+        Some(loaded) => {
+            let ok = loaded.is_some();
+            if ok {
+                touch_used();
+            }
+            *MODEL.write() = loaded;
+            INIT_ATTEMPTED.store(true, Ordering::SeqCst);
+            ok
+        }
+    }
+}
+
+/// What an update does to the cached model: `None` = nothing to replace (and nothing is loaded). Pure apart from `load`.
+fn after_update<T>(in_use: bool, load: impl FnOnce() -> Option<T>) -> Option<Option<T>> {
+    in_use.then(load)
 }
 
 /// Result of local in-process classification — same shape as the Python
@@ -274,6 +338,7 @@ fn argmax(xs: &[f32]) -> (usize, f32) {
 /// Python sidecar was unreachable.
 pub fn parse_local(text: &str) -> Option<LocalNluResult> {
     let model = get_model()?;
+    touch_used();
     let trimmed = text.trim();
     if trimmed.is_empty() {
         return None;
@@ -567,5 +632,34 @@ mod tests {
         println!("MEMNLU 2 after 5 more parses     ws={:.0} MB  ({} ms total)", ws(), t1.elapsed().as_millis());
         *MODEL.write() = None;
         println!("MEMNLU 3 after dropping the model ws={:.0} MB", ws());
+    }
+
+    #[test]
+    fn an_update_loads_only_a_model_that_is_in_use() {
+        let mut loads = 0;
+        assert_eq!(after_update(false, || { loads += 1; Some(1) }), None);
+        assert_eq!(loads, 0, "an unused model is not loaded by an update");
+        assert_eq!(after_update(true, || { loads += 1; Some(2) }), Some(Some(2)));
+        assert_eq!(after_update::<i32>(true, || None), Some(None), "a broken update drops the old model, as before");
+        assert_eq!(loads, 1);
+    }
+
+    #[test]
+    fn an_idle_model_is_unloaded_and_the_next_command_loads_it_again() {
+        if resolve_nlu_dir().is_none() {
+            return; // no model bundled in this checkout
+        }
+        assert!(get_model().is_some());
+        assert!(unload_if_idle(std::time::Duration::ZERO), "loaded and past the idle limit");
+        assert!(get_model().is_some(), "the load-once mark was cleared, so it loads again");
+    }
+
+    #[test]
+    fn test_should_unload_idle_policy() {
+        assert!(!should_unload_idle(false, 100, 10_000, 5_000));
+        assert!(!should_unload_idle(true, 0, 10_000, 5_000));
+        assert!(!should_unload_idle(true, 6_000, 10_000, 5_000));
+        assert!(should_unload_idle(true, 5_000, 10_000, 5_000));
+        assert!(should_unload_idle(true, 1_000, 10_000, 5_000));
     }
 }

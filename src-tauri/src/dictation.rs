@@ -28,10 +28,14 @@ pub struct Target {
     pub password_field: bool,
 }
 
+/// A banking, password-manager or wallet window. Pure.
+fn is_protected(t: &Target) -> bool {
+    crate::live::safety::is_target_blocked(&format!("{} {}", t.title, t.process))
+}
+
 /// Why typing into `t` must not happen (None = fine). Pure.
 pub fn refusal(t: &Target) -> Option<String> {
-    let hay = format!("{} {}", t.title, t.process);
-    if crate::live::safety::is_target_blocked(&hay) {
+    if is_protected(t) {
         return Some("That window is protected, sir. I didn't type anything.".to_string());
     }
     if t.process.eq_ignore_ascii_case("nexus.exe") {
@@ -166,6 +170,18 @@ pub fn is_stop_phrase(raw: &str) -> bool {
             | "stop"
             | "stand down"
             | "cancel"
+            | "done"
+            | "i'm done"
+            | "i am done"
+            | "we're done"
+            | "all done"
+            | "that's it"
+            | "that is it"
+            | "that's all"
+            | "that is all"
+            | "finished"
+            | "i'm finished"
+            | "i am finished"
     )
 }
 
@@ -196,8 +212,8 @@ pub enum Outcome {
     Undone,
     /// Nothing to type (a pure command with no effect, or only fillers).
     Nothing,
-    /// Not typed; say this.
-    Refused(String),
+    /// Not typed: say `why`. `keep` = the words may be shown again to copy (never for a password or protected place).
+    Refused { why: String, keep: bool },
 }
 
 /// Continuous dictation: lines join with a space, capitalisation continues across lines.
@@ -215,7 +231,8 @@ pub fn dictate_oneshot(raw: &str, dictionary: Vec<(String, String)>) -> Outcome 
 fn dictate_inner(raw: &str, dictionary: Vec<(String, String)>, oneshot: bool) -> Outcome {
     let target = foreground_target();
     if let Some(why) = refusal(&target) {
-        return Outcome::Refused(why);
+        let keep = !target.password_field && !is_protected(&target);
+        return Outcome::Refused { why, keep };
     }
     let single = single_line_target(&target);
     let ctx = Ctx {
@@ -272,15 +289,16 @@ fn dictate_inner(raw: &str, dictionary: Vec<(String, String)>, oneshot: bool) ->
         crate::live::commands::keyboard::type_text(&to_type)
     });
     #[cfg(not(target_os = "windows"))]
-    let insertion = crate::live::commands::keyboard::type_text(&to_type).map(|_| false);
-    let verified =
-        match insertion {
-            Ok(v) => v,
-            Err(_) => return Outcome::Refused(
-                "The target changed or typing failed. Check the field before trying again, sir."
-                    .into(),
-            ),
-        };
+    let insertion = crate::live::commands::keyboard::type_text(&to_type)
+        .map(|_| false)
+        .map_err(crate::desktop_control::InsertError::Send);
+    let verified = match insertion {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::warn!("[DICT] not typed: {}", e.code());
+            return Outcome::Refused { why: e.line(), keep: e.may_keep() };
+        }
+    };
     AT_SENTENCE_START.store(
         dictation_text::ends_sentence(&cleaned.text),
         Ordering::Relaxed,
@@ -304,6 +322,42 @@ fn dictate_inner(raw: &str, dictionary: Vec<(String, String)>, oneshot: bool) ->
 }
 
 static AT_SENTENCE_START_AFTER_BREAK: AtomicBool = AtomicBool::new(false);
+
+/// Type words that are already clean: the kept ones, at the user's request. `paste` delivers them with Ctrl+V, which
+/// does nothing outside a text field, where key presses could run shortcuts. Blocking.
+pub fn type_kept(text: &str, paste: bool) -> Outcome {
+    let target = foreground_target();
+    if let Some(why) = refusal(&target) {
+        let keep = !target.password_field && !is_protected(&target);
+        return Outcome::Refused { why, keep };
+    }
+    // a line break in a chat box would send the message
+    let text = if single_line_target(&target) { text.replace('\n', " ") } else { text.to_string() };
+    let deliver = || {
+        if paste {
+            crate::live::commands::keyboard::paste_text(&text)
+        } else {
+            crate::live::commands::keyboard::type_text(&text)
+        }
+    };
+    #[cfg(target_os = "windows")]
+    let insertion = crate::desktop_native::insert_text_checked(&text, deliver);
+    #[cfg(not(target_os = "windows"))]
+    let insertion = deliver().map(|_| false).map_err(crate::desktop_control::InsertError::Send);
+    match insertion {
+        Ok(true) => Outcome::Typed(text),
+        Ok(false) => Outcome::Unconfirmed,
+        Err(e) => {
+            tracing::warn!("[DICT] kept words not typed: {}", e.code());
+            Outcome::Refused { why: e.line(), keep: e.may_keep() }
+        }
+    }
+}
+
+/// Why the window in front may not be typed into (or sent from) right now.
+pub fn refusal_now() -> Option<String> {
+    refusal(&foreground_target())
+}
 
 #[cfg(target_os = "windows")]
 fn foreground_target() -> Target {
@@ -455,5 +509,15 @@ mod tests {
         );
         assert!(parse_dictionary("not json").is_empty());
         assert!(load_dictionary(std::path::Path::new("Z:/definitely/not/here")).is_empty());
+    }
+
+    #[test]
+    fn done_ends_dictation_but_a_sentence_with_done_in_it_is_typed() {
+        for p in ["done", "Done.", "I'm done", "that's it", "That's all.", "Nexus, all done please", "finished"] {
+            assert!(is_stop_phrase(p), "{p}");
+        }
+        for p in ["I am not done yet", "the work is done by friday", "done with the report and ready", "that is it for the meeting notes"] {
+            assert!(!is_stop_phrase(p), "{p}");
+        }
     }
 }

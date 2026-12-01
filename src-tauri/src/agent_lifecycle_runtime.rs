@@ -165,8 +165,12 @@ fn deliver<R: Runtime>(app: &tauri::AppHandle<R>, away: bool, labels: Option<&[S
         };
         let receipt=t.receipt();
         let alert_id=format!("agent_task_{receipt}");
-        if let Some(event)=crate::notify_hub::publish_agent_task(app,&t.agent,&name,cwd.as_deref(),&receipt,&text) {
-            crate::proactive_policy::link_alert(&alert_id,&event);
+        // The card on the right only in "all" mode; the spoken line below is always said (it is for a watch that was asked for).
+        let cards=tauri::Manager::path(app).app_data_dir().map(|d|crate::agent_attention::cards_enabled(&d)).unwrap_or(false);
+        if cards {
+            if let Some(event)=crate::notify_hub::publish_agent_task(app,&t.agent,&name,cwd.as_deref(),&receipt,&text) {
+                crate::proactive_policy::link_alert(&alert_id,&event);
+            }
         }
         crate::proactive_policy::submit_event(app,alert_id,text,crate::google::types::AlertUrgency::High,Some(format!("agent_task:{receipt}")));
     }

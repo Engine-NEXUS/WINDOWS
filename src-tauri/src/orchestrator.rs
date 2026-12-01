@@ -240,6 +240,11 @@ static DICTATION_ACTIVE: AtomicBool = AtomicBool::new(false);
 fn start_dictation_session<R: Runtime>(app: &AppHandle<R>) {
     set_dictation_active(true);
     crate::dictation::begin_session();
+    if !crate::ghost::session_active() {
+        // hands free: the microphone stays open between sentences (typing.rs). Ghost mode has its own open mic.
+        crate::typing::start_stream(app);
+        return;
+    }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         loop {
@@ -250,7 +255,7 @@ fn start_dictation_session<R: Runtime>(app: &AppHandle<R>) {
             if crate::dictation::idle_expired() {
                 set_dictation_active(false);
                 let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-                speak_line(&app, "Stopped typing, sir. I heard nothing for thirty seconds.".to_string(), &request_id);
+                speak_line(&app, "Done, sir.".to_string(), &request_id);
                 clear_active_request(&request_id);
                 return;
             }
@@ -846,6 +851,7 @@ pub(crate) fn route_intent(intent: &ParsedIntent) -> Subsystem {
         | ParsedIntent::TimetableCommit
         | ParsedIntent::StudyPref { .. }
         | ParsedIntent::MailDigest
+        | ParsedIntent::ScreenTime
         | ParsedIntent::MailMute
         | ParsedIntent::AlertOpenLast
         | ParsedIntent::AlertRead
@@ -901,11 +907,8 @@ pub(crate) fn route_intent(intent: &ParsedIntent) -> Subsystem {
         // counsel contract — handled explicitly in process_transcript.
         ParsedIntent::ShareConcern { .. } => Subsystem::WorkerBackend,
 
-        // Ghostwriter room entry — handled explicitly in process_transcript
-        // (session start + sidebar card), tracked as a local request.
-        // Cursor-control Ghost Mode entry — same explicit handling
+        // Cursor-control Ghost Mode entry — handled explicitly in process_transcript
         // (ghost session + ring, no sidebar card).
-        ParsedIntent::EnterGhostwriter { .. } => Subsystem::LocalCommand,
         ParsedIntent::EnterGhostControl => Subsystem::LocalCommand,
         ParsedIntent::ExitGhostControl => Subsystem::LocalCommand,
         ParsedIntent::EnterHandMode
@@ -1425,7 +1428,6 @@ async fn process_transcript_inner<R: Runtime>(
     }
 
     let skip_validation = is_dictation_active()
-        || crate::ghostwriter::is_active()
         || crate::ghost::drill_running();
     // A stop-word during a ghost session must never be eaten by the ambient
     // gate (it parses as `Unknown`, i.e. no evidence): "halt"/"abort"/
@@ -1506,13 +1508,15 @@ async fn process_transcript_inner<R: Runtime>(
 
     // The same policy entry point also guards every compound step.
 
-    // ─── Active Dictation Stream ──────────────────────────────────────
-    if is_dictation_active() {
+    // ─── Active Dictation Stream (Ghost Mode only) ────────────────────
+    // Hands-free typing outside Ghost Mode records and types its own sentences (typing.rs), bound to one window. A
+    // turn that reaches the router during it is a command ("Nexus, stop typing"), never a second way to type.
+    if is_dictation_active() && crate::ghost::session_active() {
         let trimmed = transcript.trim();
         if crate::dictation::is_stop_phrase(trimmed) {
             set_dictation_active(false);
             let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-            speak_line(&app, "Stopped typing, sir.".to_string(), &request_id);
+            speak_line(&app, "Done, sir.".to_string(), &request_id);
             clear_active_request(&request_id);
             return Ok(ProcessResult {
                 request_id,
@@ -1533,7 +1537,7 @@ async fn process_transcript_inner<R: Runtime>(
             .await
             .map_err(|e| e.to_string())?;
         match outcome {
-            crate::dictation::Outcome::Refused(msg)=>speak_line(&app,msg,&request_id),
+            crate::dictation::Outcome::Refused{why,..}=>speak_line(&app,why,&request_id),
             crate::dictation::Outcome::Unconfirmed=>speak_line(&app,"Text was sent once, but I couldn't verify it in the intended field. Please check it before repeating, sir.".into(),&request_id),
             _=>{},
         }
@@ -1545,15 +1549,9 @@ async fn process_transcript_inner<R: Runtime>(
         });
     }
 
-    // ─── Ghostwriter room entry ─────────────────────────────────────
-    // Explicit entry bypasses everything else: start session + card + reply.
-    if let ParsedIntent::EnterGhostwriter { contact } = &intent {
-        return run_ghostwriter_enter(app, contact.clone()).await;
-    }
-
     // ─── Ghost cursor-control entry ───────────────────────────────────
     // "ghost mode" means the cursor, never dictation (that collision sent
-    // users into the Ghostwriter room). Enters the ghost session (ring +
+    // users into dictation). Enters the ghost session (ring +
     // Esc cancel armed) and narrates; no sidebar card - the ring IS
     // the UI. Tracked as a local request like the room entry.
     if matches!(&intent, ParsedIntent::EnterGhostControl) {
@@ -1726,6 +1724,9 @@ async fn process_transcript_inner<R: Runtime>(
             ParsedIntent::MailDigest => {
                 return run_mail_digest(app).await;
             }
+            ParsedIntent::ScreenTime => {
+                return run_screen_time(app).await;
+            }
             ParsedIntent::MailMute => {
                 return run_mail_mute(app).await;
             }
@@ -1799,7 +1800,10 @@ async fn process_transcript_inner<R: Runtime>(
             ParsedIntent::StartDictation => {
                 start_dictation_session(&app);
                 let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-                speak_line(&app, "Dictation started, sir. Say new line for a line break, or scratch that to undo.".to_string(), &request_id);
+                // Hands-free typing says its own start line when it is ready to listen (typing.rs); this is Ghost Mode's.
+                if crate::ghost::session_active() {
+                    speak_line(&app, "Typing, sir. Say done when you have finished.".to_string(), &request_id);
+                }
                 clear_active_request(&request_id);
                 return Ok(ProcessResult {
                     request_id,
@@ -1888,15 +1892,6 @@ async fn process_transcript_inner<R: Runtime>(
             }
             _ => {}
         }
-    }
-
-    // ─── Ghostwriter session intercept ──────────────────────────────
-    // Mic-hot rule: while a session is live, EVERY transcript routes to the
-    // room (dictation or allowlisted commands) instead of the normal
-    // pipeline. No wake word needed between turns; a timed-out session
-    // resumes with its draft intact on re-entry.
-    if crate::ghostwriter::is_active() {
-        return run_ghostwriter_turn(app, transcript).await;
     }
 
     // A previous drill's stop must not leak into this fresh turn (the flag
@@ -2082,6 +2077,9 @@ async fn process_transcript_inner<R: Runtime>(
             ParsedIntent::MailDigest => {
                 return run_mail_digest(app).await;
             }
+            ParsedIntent::ScreenTime => {
+                return run_screen_time(app).await;
+            }
             ParsedIntent::MailMute => {
                 return run_mail_mute(app).await;
             }
@@ -2180,7 +2178,7 @@ async fn process_transcript_inner<R: Runtime>(
             ParsedIntent::StartDictation => {
                 start_dictation_session(&app);
                 let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-                speak_line(&app, "Dictation started, sir. Say new line for a line break, or scratch that to undo.".to_string(), &request_id);
+                speak_line(&app, "Typing, sir. Say done when you have finished.".to_string(), &request_id);
                 clear_active_request(&request_id);
                 return Ok(ProcessResult {
                     request_id,
@@ -2489,6 +2487,7 @@ async fn process_transcript_inner<R: Runtime>(
                 {
                     // Claim "Opened" only after the window is verified in front.
                     let in_front = open_target_in_front(target.clone(), cancel_flag.clone()).await;
+                    crate::latency::action_done("open_app", in_front);
                     crate::action_receipt::emit(
                         &app,
                         &crate::action_receipt::ActionReceipt::for_open_app(target, in_front),
@@ -2510,6 +2509,8 @@ async fn process_transcript_inner<R: Runtime>(
                         _ => {}
                     }
                 }
+                // every other local command: measured when its adapter returned (a no-op after the open_app line)
+                crate::latency::action_done("command", outcome.as_ref().is_ok_and(|r| r.success));
                 let message = match outcome {
                     Ok(result) => result.message,
                     Err(error) => format!("I couldn't complete that command: {error}"),
@@ -4343,6 +4344,8 @@ async fn dispatch_to_mcp<R: Runtime>(
 
     // Confirmation gate for write/destructive operations.
     if server.requires_confirmation(tool) {
+        // being asked again: an older stored attempt must not run while this one waits for a yes
+        supersede_mcp_retry(server, tool, &params);
         let prompt = if server.is_destructive(tool) {
             format!(
                 "This will perform an irreversible action on {}. Tool: {}. Proceed?",
@@ -4448,6 +4451,10 @@ async fn dispatch_to_mcp<R: Runtime>(
             .clone()
             .unwrap_or_else(|| "unknown MCP error".to_string());
         tracing::warn!("orchestrator: mcp {} failed: {}", server.name(), err);
+        if result.unconfirmed_write() {
+            // It may have happened: no automatic retry, and say so plainly.
+            return Err(format!("{}, sir.", crate::mcp_client::unconfirmed_reason(server)));
+        }
         // Stash for auto-retry: when the Connect card's monitor sees the
         // server turn Ready, it replays this exact call (Composio
         // WAIT_FOR_CONNECTIONS shape — no re-speaking, no re-confirm).
@@ -4568,6 +4575,46 @@ fn stash_mcp_retry(
 
 fn take_mcp_retry() -> Option<McpRetry> {
     PENDING_MCP_RETRY.lock().unwrap().take()
+}
+
+/// Is this new attempt the same act as the stored one? Same server and tool, and the same recipient or the same
+/// message (a name on one path and a number on another must still match). A call with no recipient replaces any
+/// stored call of that tool. Reads are left alone: replaying one changes nothing, and the message watcher polls them.
+/// Pure.
+fn supersedes(old: &McpRetry, server: crate::mcp_client::McpServer, tool: &str, params: &serde_json::Value) -> bool {
+    if old.server != server || old.tool != tool || !server.requires_confirmation(tool) {
+        return false;
+    }
+    let plain = |v: &serde_json::Value| {
+        v.as_str().map(|s| s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect::<String>())
+    };
+    let same = |key: &str| old.params.get(key).and_then(plain).is_some_and(|a| params.get(key).and_then(plain) == Some(a));
+    old.params.get("recipient").is_none() || same("recipient") || same("message")
+}
+
+/// A newer attempt of a stored call replaces it: replaying the old one afterwards would act twice. Called when a
+/// change is put up for approval and again by every call (`mcp_client::call_tool`).
+pub(crate) fn supersede_mcp_retry(server: crate::mcp_client::McpServer, tool: &str, params: &serde_json::Value) {
+    let mut guard = PENDING_MCP_RETRY.lock().unwrap();
+    if guard.as_ref().is_some_and(|old| supersedes(old, server, tool, params)) {
+        *guard = None;
+        tracing::info!("mcp-retry: a newer {}.{} replaces the stored one", server.name(), tool);
+    }
+}
+
+/// What the background monitor says about its retry. A change with no clear answer is not called failed. Pure.
+fn mcp_retry_line(server: crate::mcp_client::McpServer, result: &crate::mcp_client::McpCallResult) -> String {
+    let name = display_server_name(server);
+    if result.ok {
+        format!("{name} is connected, sir. {}", crate::mcp_client::extract_text(result))
+    } else if result.unconfirmed_write() {
+        format!("{name} is reachable now, sir. {}.", crate::mcp_client::unconfirmed_reason(server))
+    } else {
+        format!(
+            "{name} is reachable now, sir, but the retry failed: {}. The setup card is still open.",
+            result.error.clone().unwrap_or_default()
+        )
+    }
 }
 
 /// Map an MCP-routed intent to its server (mirrors dispatch_to_mcp).
@@ -4786,20 +4833,7 @@ fn spawn_ready_monitor<R: Runtime>(
             )
             .await;
             let rid = new_request_id();
-            let text = if result.ok {
-                let body = crate::mcp_client::extract_text(&result);
-                format!(
-                    "{} is connected, sir. {}",
-                    display_server_name(server),
-                    body
-                )
-            } else {
-                format!(
-                    "{} is reachable now, sir, but the retry failed: {}. The setup card is still open.",
-                    display_server_name(server),
-                    result.error.unwrap_or_default()
-                )
-            };
+            let text = mcp_retry_line(server, &result);
             emit(
                 &app,
                 &OrchestratorEvent::Result {
@@ -4921,30 +4955,6 @@ pub(crate) async fn dispatch_to_mcp_pub<R: Runtime>(
     request_id: &str,
 ) -> Result<Option<String>, String> {
     dispatch_to_mcp(app, intent, transcript, request_id).await
-}
-
-/// Render the Ghostwriter sidebar card: target header + draft bubble +
-/// command hint. Same 400px overlay; blur + scrim already live.
-async fn show_ghostwriter_card<R: Runtime>(app: &AppHandle<R>) {
-    let (contact, draft) = crate::ghostwriter::card_state()
-        .unwrap_or((None, String::new()));
-    let to_line = contact
-        .map(|c| format!("To: {c}"))
-        .unwrap_or_else(|| "To: — (say \"this is for …\")".to_string());
-    let body = if draft.trim().is_empty() {
-        "(blank page — speak, and I'll write)".to_string()
-    } else {
-        draft
-    };
-    let text = format!(
-        "✒️ Ghostwriter\n{to_line}\n\n> {body}\n\n—",
-    );
-    let _ = crate::commands::show_sidebar_with_content(
-        app.clone(),
-        "ghostwriter".to_string(),
-        text,
-    )
-    .await;
 }
 
 /// Click the Nth on-screen actionable (Windows UIA grounding).
@@ -6421,7 +6431,8 @@ async fn run_mail_digest<R: Runtime>(app: AppHandle<R>) -> Result<ProcessResult,
         md.push_str(&format!("- {}\n", briefing::mail_line(m).replace(['*', '_', '[', ']', '<', '>', '`', '#', '|'], "")));
     }
     md.push_str("\n---\nSay *that's not important* right after an alert to stop alerts from that sender.\n");
-    if let Err(e) = crate::commands::show_sidebar_with_content(app.clone(), "Important email".to_string(), md).await {
+    let _ = md; // kept as the plain-text fallback; the view reads the structured payload
+    if let Err(e) = crate::commands::show_sidebar_with_analysis(app.clone(), "Important email".to_string(), String::new(), briefing::mail_payload(&items)).await {
         tracing::warn!("mail card: could not open sidebar: {e}");
     }
     let first = briefing::mail_line(&items[0]);
@@ -6431,6 +6442,16 @@ async fn run_mail_digest<R: Runtime>(app: AppHandle<R>) -> Result<ProcessResult,
         format!("You have {} important emails, sir. The most urgent is {first}. The rest are in the sidebar.", items.len())
     };
     say_and_finish(&app, request_id, line)
+}
+
+/// "Show my screen time" — the Activity Manager's history as a ledger in the sidebar, one line spoken.
+async fn run_screen_time<R: Runtime>(app: AppHandle<R>) -> Result<ProcessResult, String> {
+    let (request_id, _) = install_new_request(Subsystem::LocalCommand);
+    let (payload, spoken) = crate::device_activity::screen_time_card();
+    if let Err(e) = crate::commands::show_sidebar_with_analysis(app.clone(), "Screen time".to_string(), String::new(), payload).await {
+        tracing::warn!("screen time card: could not open sidebar: {e}");
+    }
+    say_and_finish(&app, request_id, spoken)
 }
 
 /// "That's not important" — mute the sender of the alert just spoken.
@@ -7262,7 +7283,7 @@ async fn run_whatsapp_read<R: Runtime>(app: AppHandle<R>, name: Option<String>) 
         Err(_) => return say_and_finish(&app, request_id, "WhatsApp took too long to answer, sir.".into()),
     };
     let md = wa::card_markdown(&display, &msgs);
-    if let Err(e) = crate::commands::show_sidebar_with_content(app.clone(), format!("WhatsApp - {display}"), md).await {
+    if let Err(e) = crate::commands::show_sidebar_with_analysis(app.clone(), format!("WhatsApp - {display}"), md, wa::card_payload(&display, &msgs)).await {
         tracing::warn!("whatsapp card: could not open sidebar: {e}");
     }
     let line = if crate::memcore::flag(&dir, "memcoreWhatsappSpeak", false) {
@@ -8362,45 +8383,42 @@ async fn run_watch_agent_task<R: Runtime>(
         }
     };
 
-    // If it's a CLI tool with a direct adapter, start sidecar watch if available
-    let adapter_opt = agent_watch_adapter_for(&target);
-    if let Some(adapter_type) = adapter_opt {
-        if crate::agent_watch::sidecar_unavailable_reason().is_none() {
-            match crate::agent_watch::start_watch(
-                app.clone(),
-                adapter_type.to_string(),
-                project_dir.clone(),
-                None,
-            )
+    // Watch the agent the owner is already running, through its hook (the real Stop event). The watch keeps the laptop
+    // awake while it waits and says the finish line itself. It never starts a new agent session: that is "ask claude to ...".
+    let mut agent = crate::agent_hooks::Agent::from_name(&target.to_lowercase());
+    let mut target = target;
+    if agent.is_none() && agent_name.is_none() {
+        // "until it finishes": the agent in the window in front, or the one running under that window's process.
+        let title = crate::live::commands::window::get_foreground_window_title().unwrap_or_default().to_lowercase();
+        agent = crate::agent_hooks::agent_in_title(&title);
+        if agent.is_none() {
+            agent = tauri::async_runtime::spawn_blocking(|| {
+                let fg = crate::browser_url::foreground_pid()?;
+                let snaps = crate::session_observer::ProcSampler::new().sample();
+                crate::agent_hooks::agent_under(fg, &snaps, std::process::id())
+            })
             .await
-            {
-                Ok(_id) => {
-                    let speech = format!(
-                        "Understood, sir. I'm watching over {} — I'll let you know the moment the response is received and it has stopped running.",
-                        target
-                    );
-                    return say_and_finish(&app, request_id, speech);
-                }
-                Err(e) => {
-                    tracing::warn!("run_watch_agent_task: CLI sidecar watch start failed ({e}), using desktop monitor");
-                }
-            }
+            .ok()
+            .flatten();
+        }
+        if let Some(a) = agent {
+            target = a.name().to_string();
         }
     }
-
-    // For desktop IDEs, GUI apps, or non-CLI tasks, start desktop/quiescence watch
-    let _ = crate::agent_watch::start_desktop_or_ide_watch(
-        app.clone(),
-        target.clone(),
-        project_dir,
-    )
-    .await;
-
-    let speech = format!(
-        "Understood, sir. I'm watching over {} — I will alert you as soon as the response is received and it has stopped running.",
-        target
-    );
-    say_and_finish(&app, request_id, speech)
+    let state = match agent {
+        None => crate::agent_watch::WatchHook::Unknown,
+        Some(a) if a.observe_only() => crate::agent_watch::WatchHook::NoHook(a.label().to_string()),
+        Some(a) if !crate::agent_hooks::config_path(a).map_or(false, |c| crate::agent_hooks::is_installed(a, &c)) => {
+            crate::agent_watch::WatchHook::NotInstalled { label: a.label().to_string(), name: a.name().to_string() }
+        }
+        Some(a) => crate::agent_watch::WatchHook::Ready(a.label().to_string()),
+    };
+    if let (crate::agent_watch::WatchHook::Ready(_), Some(a)) = (&state, agent) {
+        let workdir = crate::agent_hooks::last_cwd(a);
+        let _ = crate::agent_watch::start_desktop_or_ide_watch(app.clone(), target.clone(), workdir).await;
+    }
+    let _ = project_dir; // no longer a filter: the agent's own last folder (above) is the one that counts
+    say_and_finish(&app, request_id, crate::agent_watch::watch_reply(&state, &crate::agent_hooks::Agent::spoken_list()))
 }
 
 async fn run_play_music<R: Runtime>(
@@ -9725,7 +9743,7 @@ async fn run_type_text<R: Runtime>(
             .map_err(|e| e.to_string())?;
 
         match outcome {
-            crate::dictation::Outcome::Refused(msg)=>speak_line(&app,msg,&request_id),
+            crate::dictation::Outcome::Refused{why,..}=>speak_line(&app,why,&request_id),
             crate::dictation::Outcome::Unconfirmed=>speak_line(&app,"Text was sent once, but I couldn't verify it in the intended field. Please check it before repeating, sir.".into(),&request_id),
             _=>{},
         }
@@ -10013,6 +10031,23 @@ async fn run_open_github_dashboard<R: Runtime>(
     })
 }
 
+/// A short notice that is nobody's reply (hands-free typing).
+pub(crate) fn announce<R: Runtime>(app: &AppHandle<R>, line: &str) {
+    let (request_id, _) = install_new_request(Subsystem::LocalCommand);
+    speak_line(app, line.to_string(), &request_id);
+    clear_active_request(&request_id);
+}
+
+/// The line that says hands-free typing is ready. Its request id tells the voice and the screen that the microphone
+/// opens right after it.
+pub(crate) fn announce_typing_start<R: Runtime>(app: &AppHandle<R>, line: &str) {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let request_id = format!("{}{}", crate::typing::START_REQUEST_PREFIX, NEXT.fetch_add(1, Ordering::SeqCst));
+    install_new_request_with_id(request_id.clone(), Subsystem::LocalCommand);
+    speak_line(app, line.to_string(), &request_id);
+    clear_active_request(&request_id);
+}
+
 /// Speak a short line (Result event channel the frontend already speaks).
 pub fn speak_line<R: Runtime>(app: &AppHandle<R>, text: String, request_id: &str) {
     // Console tracking: every spoken line is provable (truncated). The
@@ -10167,23 +10202,6 @@ async fn run_watch_screen_email<R: Runtime>(
     // 4. Trigger proactive sentinel check
     crate::google::sentinel::trigger_proactive_check(app.clone());
 
-    Ok(ProcessResult {
-        request_id,
-        subsystem: Subsystem::LocalCommand,
-        handled_locally: true,
-    })
-}
-
-/// Enter the Ghostwriter room: start session + card + spoken reply.
-async fn run_ghostwriter_enter<R: Runtime>(
-    app: AppHandle<R>,
-    contact: Option<String>,
-) -> Result<ProcessResult, String> {
-    let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-    let reply = crate::ghostwriter::enter(contact);
-    show_ghostwriter_card(&app).await;
-    speak_line(&app, reply, &request_id);
-    clear_active_request(&request_id);
     Ok(ProcessResult {
         request_id,
         subsystem: Subsystem::LocalCommand,
@@ -10830,65 +10848,6 @@ async fn run_ghost_message<R: Runtime>(
     })
 }
 
-/// One in-session turn: dictate, command, send-ready, or exit.
-async fn run_ghostwriter_turn<R: Runtime>(
-    app: AppHandle<R>,
-    transcript: String,
-) -> Result<ProcessResult, String> {
-    let (request_id, _) = install_new_request(Subsystem::LocalCommand);
-    match crate::ghostwriter::handle_turn(&transcript) {
-        crate::ghostwriter::TurnOutcome::Dictated(_) => {
-            // Ink is visible on the card — no speech (never read the draft
-            // unasked; "read it back" exists for that).
-            show_ghostwriter_card(&app).await;
-        }
-        crate::ghostwriter::TurnOutcome::Replied(reply) => {
-            show_ghostwriter_card(&app).await;
-            speak_line(&app, reply, &request_id);
-        }
-        crate::ghostwriter::TurnOutcome::SendReady { contact, message } => {
-            let intent = ParsedIntent::SendWhatsAppMessage { contact, message };
-            match dispatch_to_mcp(&app, &intent, &transcript, &request_id).await {
-                Ok(out) => {
-                    // Sent (or awaiting orb confirmation) — clear the ink,
-                    // stay in the room for the next dictation.
-                    {
-                        // Reset draft but keep the room + contact.
-                        crate::ghostwriter::enter(
-                            crate::ghostwriter::card_state().and_then(|(c, _)| c),
-                        );
-                        // enter() preserves the draft — clear it explicitly.
-                        // (clear_draft below is a tiny helper on the module.)
-                        crate::ghostwriter::clear_draft();
-                    }
-                    show_ghostwriter_card(&app).await;
-                    if let Some(msg) = out {
-                        speak_line(&app, msg, &request_id);
-                    }
-                }
-                Err(e) => {
-                    show_ghostwriter_card(&app).await;
-                    speak_line(
-                        &app,
-                        format!("Couldn't send, sir: {e}"),
-                        &request_id,
-                    );
-                }
-            }
-        }
-        crate::ghostwriter::TurnOutcome::Exited(reply) => {
-            let _ = crate::commands::hide_sidebar(app.clone());
-            speak_line(&app, reply, &request_id);
-        }
-    }
-    clear_active_request(&request_id);
-    Ok(ProcessResult {
-        request_id,
-        subsystem: Subsystem::LocalCommand,
-        handled_locally: true,
-    })
-}
-
 // ─── Command Center (multi-step compound tasks) ────────────────────────
 
 /// Run a compound task through the command center.
@@ -11412,10 +11371,15 @@ pub async fn orchestrator_mcp_confirm<R: Runtime>(
             .error
             .clone()
             .unwrap_or_else(|| "unknown MCP error".to_string());
-        let spoken = mcp_error_guidance(server, &err);
-        let retry_transcript = pending["transcript"].as_str().unwrap_or("");
-        stash_mcp_retry(server, tool, &params);
-        open_mcp_connect_card(&app, server, retry_transcript).await;
+        let spoken = if result.unconfirmed_write() {
+            // It may have happened: no automatic retry, and say so plainly.
+            format!("{}, sir.", crate::mcp_client::unconfirmed_reason(server))
+        } else {
+            let retry_transcript = pending["transcript"].as_str().unwrap_or("");
+            stash_mcp_retry(server, tool, &params);
+            open_mcp_connect_card(&app, server, retry_transcript).await;
+            mcp_error_guidance(server, &err)
+        };
         emit(
             &app,
             &OrchestratorEvent::Error {
@@ -12429,6 +12393,7 @@ mod tests {
 
     #[test]
     fn test_mcp_retry_stash_take_roundtrip() {
+        let _slot = super::retry_hooks::RETRY_TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
         // take on empty is None (no stale retry from other tests).
         take_mcp_retry();
         stash_mcp_retry(
@@ -12440,6 +12405,59 @@ mod tests {
         assert_eq!(r.server, crate::mcp_client::McpServer::Amazon);
         assert_eq!(r.tool, "amazon_search");
         assert!(take_mcp_retry().is_none(), "take must drain");
+    }
+
+    #[test]
+    fn a_newer_attempt_replaces_the_stored_one_only_when_it_is_the_same_act() {
+        use crate::mcp_client::McpServer as S;
+        let stored = McpRetry {
+            server: S::WhatsApp,
+            tool: "send_message".into(),
+            params: serde_json::json!({"recipient": "Mummy", "message": "I'm on my way."}),
+        };
+        let new = |r: &str, m: &str| serde_json::json!({"recipient": r, "message": m});
+        let hit = |p: &serde_json::Value| supersedes(&stored, S::WhatsApp, "send_message", p);
+        assert!(hit(&new("mummy", "something else")), "same person, reworded");
+        assert!(hit(&new("919800000000", "im on my way")), "a number on another path, same message");
+        assert!(!hit(&new("Ravi", "see you at six")), "a different message to someone else still goes");
+        assert!(!hit(&serde_json::json!({"chat_jid": "x"})));
+        assert!(!supersedes(&stored, S::WhatsApp, "list_chats", &new("Mummy", "I'm on my way.")), "a read replaces nothing");
+        assert!(!supersedes(&stored, S::Amazon, "send_message", &new("Mummy", "I'm on my way.")));
+        let order = McpRetry { server: S::SwiggyFood, tool: "place_food_order".into(), params: serde_json::json!({"cart": 1}) };
+        assert!(supersedes(&order, S::SwiggyFood, "place_food_order", &serde_json::json!({"cart": 2})));
+        let read = McpRetry { server: S::WhatsApp, tool: "list_messages".into(), params: serde_json::json!({}) };
+        assert!(!supersedes(&read, S::WhatsApp, "list_messages", &serde_json::json!({})), "a background poll keeps it");
+    }
+
+    #[test]
+    fn the_monitor_never_calls_an_unconfirmed_retry_failed() {
+        use crate::mcp_client::{Delivery, McpCallResult, McpServer as S};
+        let result = |ok: bool, delivery| McpCallResult {
+            delivery,
+            ok,
+            data: serde_json::json!({"text": "sent"}),
+            error: (!ok).then(|| "boom".to_string()),
+            server: S::WhatsApp,
+            tool: "send_message".into(),
+            latency_ms: 1,
+        };
+        let unsure = mcp_retry_line(S::WhatsApp, &result(false, Delivery::Unknown));
+        assert!(unsure.contains("check WhatsApp before asking again"), "{unsure}");
+        assert!(!unsure.contains("failed") && !unsure.contains("boom"), "{unsure}");
+        assert!(mcp_retry_line(S::WhatsApp, &result(false, Delivery::NotSent)).contains("the retry failed: boom"));
+        assert!(mcp_retry_line(S::WhatsApp, &result(true, Delivery::Done)).starts_with("WhatsApp is connected"));
+    }
+
+    #[test]
+    fn the_replay_paths_are_wired() {
+        let src = include_str!("orchestrator.rs");
+        let gate = src.split("    if server.requires_confirmation(tool) {\n").nth(1)
+            .or_else(|| src.split("    if server.requires_confirmation(tool) {\r\n").nth(1)).unwrap();
+        assert!(gate.find("supersede_mcp_retry(server, tool, &params);").unwrap() < gate.find("OrchestratorEvent::Confirm").unwrap());
+        let monitor = src.split("fn spawn_ready_monitor<R: Runtime>(").nth(1).unwrap().split("fn display_server_name").next().unwrap();
+        assert!(monitor.contains("let text = mcp_retry_line(server, &result);"));
+        let flows = include_str!("flows/live.rs").split("#[cfg(test)]").next().unwrap();
+        assert!(flows.contains("supersede_waiting_send(&run);"));
     }
 
     // ─── Barge-in / cancellation tests ───
@@ -12881,5 +12899,18 @@ mod brain_gate_tests {
         assert!(phr.contains("is_admin()"), "phrasing generation is admin-only like classification");
         let lb = include_str!("lazy_brain.rs");
         assert!(lb.split("#[cfg(test)]").next().unwrap().contains("compare_exchange"), "the start is claimed atomically");
+    }
+}
+
+/// Test hooks for the single retry slot. Kept at the end of the file: source tests cut it at its first test item.
+#[cfg(test)]
+pub(crate) mod retry_hooks {
+    /// Held by every test that uses the slot.
+    pub(crate) static RETRY_TEST_GUARD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    pub(crate) fn stash(server: crate::mcp_client::McpServer, tool: &str, params: &serde_json::Value) {
+        super::stash_mcp_retry(server, tool, params);
+    }
+    pub(crate) fn take() -> bool {
+        super::take_mcp_retry().is_some()
     }
 }

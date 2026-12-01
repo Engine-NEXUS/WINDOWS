@@ -54,6 +54,8 @@ export interface Feature {
   keepInSafeMode?: boolean;
   /** Readiness level from the scorecard (1 production ready .. 4 planned). Absent until the generator exists. */
   readiness?: 1 | 2 | 3 | 4;
+  /** Shown only on the owner's verified laptop build. */
+  ownerLaptopOnly?: boolean;
 }
 
 type Row = Omit<Feature, "kind" | "apply" | "risk"> & Partial<Pick<Feature, "apply" | "risk">>;
@@ -65,6 +67,7 @@ export const FEATURES: Feature[] = [
   bool({ id: "wake-verify", group: "Voice", title: "Check the wake word with speech recognition", what: "A second check that you really said the wake word, before NEXUS wakes.", key: "verifyWake", def: true, risk: "cloud", safety: true, keepInSafeMode: true }),
   bool({ id: "wake-fast-path", group: "Voice", title: "Fast wake for the owner", what: "Experimental shortcut for waking on the owner's voice.", key: "wakeOwnerFastPath", def: false, risk: "mic" }),
   bool({ id: "wake-sound", group: "Voice", title: "Wake-up sound", what: "A short chime when NEXUS starts listening.", key: "wakeSound", def: true }),
+  bool({ id: "copilot-wake", group: "Voice", title: "Wake NEXUS with the Copilot button", what: "Tap the laptop Copilot key to wake or cancel NEXUS; hold it for push-to-talk or voice typing. Available only on this laptop.", key: "copilotWakeEnabled", def: true, ownerLaptopOnly: true }),
   bool({ id: "mic-keepalive", group: "Voice", title: "Keep the microphone warm", what: "Keeps the microphone ready between turns so the wake word reacts fast.", key: "micKeepAlive", def: true, risk: "mic" }),
   bool({ id: "barge-in", group: "Voice", title: "Interrupt NEXUS without the wake word", what: "Speak over a reply to stop it.", key: "bargeInNoWake", def: true, risk: "mic" }),
   bool({ id: "voice-lock", group: "Voice", title: "Voice Lock (owner only)", what: "Only the enrolled owner's voice can give commands. Needs an enrolled voice profile.", key: "speakerVerification", def: false, risk: "mic", safety: true, keepInSafeMode: true }),
@@ -95,6 +98,8 @@ export const FEATURES: Feature[] = [
   bool({ id: "flows-live", group: "Desktop control", title: "Multi-step workflows", what: "Runs sentences like \"check the email and send a message on WhatsApp\". Asks once before anything is sent or opened. Off: only logs what it would do.", key: "flowsLive", def: false, risk: "desktop" }),
   bool({ id: "flows-and-split", group: "Desktop control", title: "Treat \"and\" as a step break", what: "Lets \"check the email and send a message\" be two steps. Off: only \"then\" and \"after that\" split a command.", key: "flowsAndSplit", def: true, dependsOn: "flowsLive" }),
   bool({ id: "flows-cloud-chooser", group: "Desktop control", title: "Understand reworded workflow requests (cloud)", what: "When a sentence mentions mail plus WhatsApp or Maps but the local check cannot place it, your own Groq or Gemini key picks the workflow. Only that sentence is sent.", key: "flowsCloudChooser", def: false, risk: "cloud", dependsOn: "flowsLive" }),
+
+  bool({ id: "orb-dodge", group: "Desktop control", title: "Orb steps aside for the mouse", what: "The wake orb slides left or right while the mouse is near it, then returns.", key: "orbDodge", def: true }),
 
   // ── Memory and proactive ──
   bool({ id: "memcore", group: "Memory and proactive", title: "Memory Core", what: "The sealed memory store everything below builds on.", key: "memcore", def: true }),

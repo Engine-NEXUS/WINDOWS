@@ -111,7 +111,7 @@ async function waitForAudioIdle(timeoutMs = 1000): Promise<void> {
  * Reopen the mic if — and only if — a ghost session is still live, no
  * meeting is active, and TTS has actually gone quiet. Returns true when
  * a relisten was triggered. Safe to call after every turn end; no-ops
- * everywhere outside ghost mode.
+ * everywhere outside ghost mode. (Hands-free typing records in Rust.)
  */
 export async function maybeGhostRelisten(): Promise<boolean> {
   if (!shouldGhostRelisten(useAssistant.getState().ghostActive)) return false;
@@ -128,6 +128,7 @@ export async function maybeGhostRelisten(): Promise<boolean> {
   } catch {
     // Echo guard is best-effort; a failed poll must not wedge the loop.
   }
+  // Re-check after the wait: the session may have ended meanwhile.
   if (!useAssistant.getState().ghostActive) return false;
   try {
     const { triggerFollowupListen } = await import("../stage/orbRuntime");

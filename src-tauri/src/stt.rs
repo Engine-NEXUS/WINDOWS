@@ -80,6 +80,7 @@ pub(crate) fn last_filter_str() -> &'static str {
         5 => "repeat_loop",
         6 => "cjk",
         7 => "too_short",
+        8 => "prompt_echo",
         _ => "none",
     }
 }
@@ -92,6 +93,32 @@ const R_FRAGMENT: u8 = 4;
 const R_REPEAT: u8 = 5;
 const R_CJK: u8 = 6;
 const R_SHORT: u8 = 7;
+const R_ECHO: u8 = 8;
+
+/// Dictated text is private: while a dictation is being transcribed, log lines show only how long a transcript is.
+static PRIVATE_TURNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+struct PrivateTurn;
+impl PrivateTurn {
+    fn new() -> Self {
+        PRIVATE_TURNS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Self
+    }
+}
+impl Drop for PrivateTurn {
+    fn drop(&mut self) {
+        PRIVATE_TURNS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// A transcript as it may be written to a log.
+pub(crate) fn loggable(text: &str) -> String {
+    if PRIVATE_TURNS.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+        format!("<{} chars>", text.chars().count())
+    } else {
+        text.to_string()
+    }
+}
 
 fn mark_path(code: u8) {
     LAST_STT_PATH.store(code, std::sync::atomic::Ordering::Relaxed);
@@ -289,20 +316,6 @@ pub fn should_fall_back(err: &SttError) -> bool {
     }
 }
 
-/// Filter a transcript that came from the LOCAL engine. The Moonshine/whisper
-/// sidecar hallucinates on silence and noise exactly like the cloud one
-/// ("Thank you.", looped phrases, foreign confabulations), yet its output used
-/// to bypass the filter entirely — so a user without a Groq key (or with
-/// Groq down) got the raw junk straight into the command parser.
-fn finish_local(text: String) -> String {
-    let filtered = filter_transcript_counted(&text);
-    mark_filtered(&text, &filtered);
-    if filtered != text {
-        tracing::info!("stt: filtered local hallucination '{}' -> '{}'", text, filtered);
-    }
-    filtered
-}
-
 /// One Groq transcription for a normal (non-verifier) turn. With the
 /// confidence gate on, ask for `verbose_json` and drop the transcript when
 /// Groq's own segment statistics reject it (`stt_groq::confidence_rejects`);
@@ -322,7 +335,7 @@ async fn groq_turn(
     if !text.trim().is_empty() && crate::stt_groq::confidence_rejects(&segments) {
         tracing::info!(
             "stt: confidence gate rejected '{}' ({} segs, min avg_logprob {:.2}, max compression {:.2})",
-            text,
+            loggable(&text),
             segments.len(),
             segments.iter().map(|s| s.avg_logprob).fold(f32::INFINITY, f32::min),
             segments.iter().map(|s| s.compression_ratio).fold(0.0, f32::max),
@@ -383,7 +396,7 @@ pub async fn transcribe_audio(
                 let filtered = filter_transcript_counted(&text);
                 mark_path(8);
                 mark_filtered(&text, &filtered);
-                tracing::info!("stt: deepgram transcript: '{}'", filtered);
+                tracing::info!("stt: deepgram transcript: '{}'", loggable(&filtered));
                 return Ok(filtered);
             }
             Err(e) => {
@@ -427,9 +440,9 @@ pub async fn transcribe_audio(
                 mark_path(1);
                 mark_filtered(&text, &filtered);
                 if filtered != text {
-                    tracing::info!("stt: filtered hallucination '{}' -> '{}'", text, filtered);
+                    tracing::info!("stt: filtered hallucination '{}' -> '{}'", loggable(&text), loggable(&filtered));
                 } else {
-                    tracing::info!("stt: groq transcript: '{}'", filtered);
+                    tracing::info!("stt: groq transcript: '{}'", loggable(&filtered));
                 }
                 return Ok(filtered);
             }
@@ -449,7 +462,8 @@ pub async fn transcribe_audio(
 
     // Fallback: local faster-whisper Python sidecar
     match transcribe_local(&samples, &state.client).await {
-        Ok(text) => Ok(finish_local(text)),
+        // already filtered by `transcribe_local`: the local engine confabulates on silence like the cloud one
+        Ok(text) => Ok(text),
         Err(e) => {
             mark_path(7);
             Err(e)
@@ -489,6 +503,25 @@ pub async fn transcribe_samples<R: tauri::Runtime>(
         AudioPreGate::Pass => {}
     }
 
+    let (text, engine) = raw_transcript(samples, client, app, prompt).await?;
+    let filtered = filter_transcript_counted(&text);
+    mark_filtered(&text, &filtered);
+    if filtered != text {
+        tracing::info!("stt: filtered hallucination '{}' -> '{}'", loggable(&text), loggable(&filtered));
+    } else {
+        tracing::info!("stt: {engine} transcript: '{}'", loggable(&filtered));
+    }
+    Ok(filtered)
+}
+
+/// The words as the speech engine wrote them, from the configured route (Deepgram, then Groq, then the local engine),
+/// with the engine's name. Nothing is judged here: each caller applies its own filter.
+async fn raw_transcript<R: tauri::Runtime>(
+    samples: &[i16],
+    client: &reqwest::Client,
+    app: Option<&tauri::AppHandle<R>>,
+    prompt: Option<&'static str>,
+) -> Result<(String, &'static str), String> {
     // Read API keys from settings (if app handle is available)
     if let Some(app) = app {
         let deepgram_key = crate::commands::read_api_key(app, "deepgram");
@@ -511,11 +544,8 @@ pub async fn transcribe_samples<R: tauri::Runtime>(
             // Optional Deepgram Nova-2 cloud STT
             match crate::stt_deepgram::transcribe_with_deepgram(samples, &deepgram_key, client).await {
                 Ok(text) => {
-                    let filtered = filter_transcript_counted(&text);
                     mark_path(8);
-                    mark_filtered(&text, &filtered);
-                    tracing::info!("stt: deepgram transcript: '{}'", filtered);
-                    return Ok(filtered);
+                    return Ok((text, "deepgram"));
                 }
                 Err(e) => {
                     let err = SttError::from_error_message(&e);
@@ -532,15 +562,8 @@ pub async fn transcribe_samples<R: tauri::Runtime>(
         if plan.contains(&SttEngine::Groq) {
             match groq_turn(samples, &groq_key, client, prompt, crate::commands::read_stt_confidence_gate(app)).await {
                 Ok(text) => {
-                    let filtered = filter_transcript_counted(&text);
                     mark_path(1);
-                    mark_filtered(&text, &filtered);
-                    if filtered != text {
-                        tracing::info!("stt: filtered hallucination '{}' -> '{}'", text, filtered);
-                    } else {
-                        tracing::info!("stt: groq transcript: '{}'", filtered);
-                    }
-                    return Ok(filtered);
+                    return Ok((text, "groq"));
                 }
                 Err(e) => {
                     let err = SttError::from_error_message(&e);
@@ -558,8 +581,8 @@ pub async fn transcribe_samples<R: tauri::Runtime>(
     }
 
     // Fallback: local faster-whisper Python sidecar
-    match transcribe_local(samples, client).await {
-        Ok(text) => Ok(finish_local(text)),
+    match local_raw(samples, client).await {
+        Ok(text) => Ok((text, "local")),
         Err(e) => {
             mark_path(7);
             // Without this the user got silence: an empty transcript and a
@@ -571,6 +594,102 @@ pub async fn transcribe_samples<R: tauri::Runtime>(
             Err(e)
         }
     }
+}
+
+/// What dictation got back: text to type, or (empty text) why there is none.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Dictated {
+    pub text: String,
+    /// "quiet", "too_short", or a filter reason; `None` when there is text or the engine heard nothing.
+    pub dropped: Option<&'static str>,
+}
+
+/// Speech to text for words that are going to be TYPED. Same engines as a command, but the dictation filter, a prompt
+/// that never carries command vocabulary, and no words in the logs.
+pub(crate) async fn transcribe_dictation<R: tauri::Runtime>(
+    samples: &[i16],
+    client: &reqwest::Client,
+    app: Option<&tauri::AppHandle<R>>,
+) -> Result<Dictated, String> {
+    let _private = PrivateTurn::new();
+    tracing::info!("stt: transcribing {} samples (dictation)", samples.len());
+    match check_audio_pre_gate(samples) {
+        AudioPreGate::TooShort => {
+            mark_path(5);
+            return Ok(Dictated { text: String::new(), dropped: Some("too_short") });
+        }
+        AudioPreGate::LowEnergy => {
+            mark_path(6);
+            return Ok(Dictated { text: String::new(), dropped: Some("quiet") });
+        }
+        AudioPreGate::Pass => {}
+    }
+    let prompt = crate::stt_groq::NEUTRAL_DECODER_PROMPT;
+    let (text, engine) = raw_transcript(samples, client, app, Some(prompt)).await?;
+    Ok(match evaluate_dictation(&text, prompt) {
+        Ok(kept) => {
+            tracing::info!("stt: {engine} dictation, {} chars", kept.chars().count());
+            Dictated { text: kept, dropped: None }
+        }
+        Err(code) => {
+            LAST_FILTER.store(code, std::sync::atomic::Ordering::Relaxed);
+            tracing::info!("stt: {engine} dictation dropped ({})", last_filter_str());
+            Dictated { text: String::new(), dropped: Some(last_filter_str()) }
+        }
+    })
+}
+
+/// The words of a sentence, lowercase, without punctuation.
+fn plain_words(text: &str) -> Vec<String> {
+    text.to_lowercase()
+        .split(|c: char| !(c.is_alphanumeric() || c == '\''))
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// Is `sentence` the speech engine reading back (part of) the prompt it was given? Three or more words in a row from
+/// the prompt, including one of the words that only the instruction would use.
+fn echoes_prompt(sentence: &[String], prompt: &[String]) -> bool {
+    sentence.len() >= 3
+        && sentence.iter().any(|w| w == "transcribe" || w == "audio")
+        && prompt.windows(sentence.len()).any(|run| run == sentence)
+}
+
+/// The filter for DICTATED text. Dictation is whatever the person says, so nothing is judged by how it reads (names,
+/// accents, "thanks", repeats all pass). Only what a speech engine writes on silence is dropped: a video sign-off said
+/// on its own, an echo of its prompt, or Chinese, Japanese or Korean script when English was asked for. `Err` carries
+/// the reason code.
+pub(crate) fn evaluate_dictation(text: &str, prompt: &str) -> Result<String, u8> {
+    let kept = text.trim();
+    if kept.is_empty() {
+        return Ok(String::new());
+    }
+    let words = plain_words(kept);
+    if words.is_empty() {
+        return Err(R_SHORT);
+    }
+    const SIGN_OFFS: &[&str] = &[
+        "thank you for watching", "thanks for watching", "thank you so much for watching", "thanks for listening",
+        "thank you for listening", "see you in the next video", "like and subscribe", "please subscribe",
+        "subscribe to my channel", "don't forget to subscribe", "subtitles by the amara org community",
+    ];
+    if SIGN_OFFS.contains(&words.join(" ").as_str()) || kept.to_lowercase().contains("amara.org") {
+        return Err(R_PHRASE);
+    }
+    let prompt_words = plain_words(prompt);
+    let mut sentences = kept.split(['.', '!', '?']).map(plain_words).filter(|s| !s.is_empty()).peekable();
+    if sentences.peek().is_some() && sentences.all(|s| echoes_prompt(&s, &prompt_words)) {
+        return Err(R_ECHO);
+    }
+    let cjk = kept
+        .chars()
+        .filter(|c| matches!(c, '\u{3040}'..='\u{30FF}' | '\u{4E00}'..='\u{9FFF}' | '\u{AC00}'..='\u{D7AF}'))
+        .count();
+    if cjk >= 2 {
+        return Err(R_CJK);
+    }
+    Ok(kept.to_string())
 }
 
 /// What to tell the user when NO speech engine could transcribe. Pure.
@@ -655,7 +774,8 @@ pub async fn transcribe_samples_verbose<R: tauri::Runtime>(
 
     // Fallback: local sidecar returns plain text (no segment metadata).
     match transcribe_local(samples, client).await {
-        Ok(text) => Ok((finish_local(text), Vec::new())),
+        // already filtered by `transcribe_local`
+        Ok(text) => Ok((text, Vec::new())),
         Err(e) => {
             mark_path(7);
             Err(e)
@@ -679,6 +799,19 @@ pub fn stt_uses_local_path<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool
 
 /// Transcribe using the local faster-whisper Python sidecar (port 39217).
 pub async fn transcribe_local(samples: &[i16], client: &reqwest::Client) -> Result<String, String> {
+    let text = local_raw(samples, client).await?;
+    let filtered = filter_transcript_counted(&text);
+    mark_filtered(&text, &filtered);
+    if filtered != text {
+        tracing::info!("stt: filtered local hallucination '{}' -> '{}'", loggable(&text), loggable(&filtered));
+    } else {
+        tracing::info!("stt: local transcript: '{}'", loggable(&filtered));
+    }
+    Ok(filtered)
+}
+
+/// The local engine's words, unfiltered.
+async fn local_raw(samples: &[i16], client: &reqwest::Client) -> Result<String, String> {
     // Ensure the STT server is running (lazy start)
     crate::lazy_stt::ensure_stt_running();
     crate::lazy_stt::mark_stt_request();
@@ -743,16 +876,7 @@ pub async fn transcribe_local(samples: &[i16], client: &reqwest::Client) -> Resu
         .trim()
         .to_string();
 
-    let filtered = filter_transcript_counted(&text);
-
-    mark_filtered(&text, &filtered);
-    if filtered != text {
-        tracing::info!("stt: filtered hallucination '{}' -> '{}'", text, filtered);
-    } else {
-        tracing::info!("stt: local transcript: '{}'", filtered);
-    }
-
-    Ok(filtered)
+    Ok(text)
 }
 // NOTE: stt_status was deleted (audit) — its only frontend caller
 // (stt.ts sttStatus) was dead code, and the IPC registration with it.
@@ -1150,13 +1274,75 @@ mod tests {
     /// B10: the local engine's output goes through the same filter as Groq's.
     #[test]
     fn test_local_output_is_filtered() {
-        use super::finish_local;
-        assert_eq!(finish_local(" Thank you.".to_string()), "");
-        assert_eq!(finish_local("Thanks for watching!".to_string()), "");
-        assert_eq!(finish_local("open brave open brave open brave".to_string()), "");
-        assert_eq!(finish_local("Open Chrome.".to_string()), "Open Chrome.");
-        assert_eq!(finish_local("List pull requests.".to_string()), "List pull requests.");
-        assert_eq!(finish_local(String::new()), "");
+        let local = |text: &str| filter_transcript_counted(text);
+        assert_eq!(local(" Thank you."), "");
+        assert_eq!(local("Thanks for watching!"), "");
+        assert_eq!(local("open brave open brave open brave"), "");
+        assert_eq!(local("Open Chrome."), "Open Chrome.");
+        assert_eq!(local("List pull requests."), "List pull requests.");
+        assert_eq!(local(""), "");
+        let src = include_str!("stt.rs");
+        let command_route = src.split("pub async fn transcribe_local(").nth(1).unwrap().split("async fn local_raw(").next().unwrap();
+        assert!(command_route.contains("filter_transcript_counted(&text)"), "the command route filters local output");
+    }
+
+    #[test]
+    fn dictated_words_are_typed_however_they_read() {
+        use super::{evaluate_dictation, last_filter_str};
+        let prompt = crate::stt_groq::NEUTRAL_DECODER_PROMPT;
+        for said in [
+            "Thanks.", "Thank you.", "Bye", "you", "Oh", "in the", "and then", "Ok.",
+            "café au lait", "Zoë said hi to Müller.", "I'm sorry. I'm sorry.", "no no no", "see you, see you",
+            "Priyanka Venkataraghavan merged the Kubernetes manifests", "Tentang Otor Post Immortal",
+            "Translated by Priya yesterday", "All rights reserved by the club", "Please subscribe me to the list",
+            "It is exactly as spoken", "Send the audio file", "Open breath. Open breath.", "open drift", "5",
+            "नमस्ते दोस्त", "I will transcribe the audio tonight",
+        ] {
+            assert_eq!(evaluate_dictation(said, prompt).as_deref(), Ok(said.trim()), "dropped dictation: {said} ({})", last_filter_str());
+        }
+        assert_eq!(evaluate_dictation("  ", prompt), Ok(String::new()));
+    }
+
+    #[test]
+    fn dictation_drops_only_what_the_engine_writes_on_silence() {
+        use super::{evaluate_dictation, R_CJK, R_ECHO, R_PHRASE, R_SHORT};
+        let prompt = crate::stt_groq::NEUTRAL_DECODER_PROMPT;
+        for (said, why) in [
+            ("Thanks for watching!", R_PHRASE),
+            ("Thank you for watching.", R_PHRASE),
+            ("Subtitles by the Amara.org community", R_PHRASE),
+            ("Transcribe this English audio exactly as spoken.", R_ECHO),
+            ("Transcribe this English audio.", R_ECHO),
+            ("this English audio. Transcribe this English audio.", R_ECHO),
+            ("治療が縮まれ出ている。", R_CJK),
+            (". . .", R_SHORT),
+        ] {
+            assert_eq!(evaluate_dictation(said, prompt), Err(why), "{said}");
+        }
+        // one echoed sentence next to a real one: the real words are kept
+        assert!(evaluate_dictation("Transcribe this English audio. Meet me at five.", prompt).is_ok());
+    }
+
+    #[test]
+    fn dictated_words_never_reach_the_log() {
+        use super::{loggable, PrivateTurn};
+        assert_eq!(loggable("open notepad"), "open notepad");
+        {
+            let _private = PrivateTurn::new();
+            assert_eq!(loggable("my secret"), "<9 chars>");
+        }
+        assert_eq!(loggable("open notepad"), "open notepad");
+        let src = include_str!("stt.rs");
+        let route = src.split("pub(crate) async fn transcribe_dictation").nth(1).unwrap().split("/// The words of a sentence").next().unwrap();
+        assert!(route.contains("PrivateTurn::new()"), "the dictation route must be private");
+        assert!(!route.contains("filter_transcript_counted"), "dictation must not use the command filter");
+        for line in route.lines().filter(|l| l.contains("tracing::") || l.contains("println!")) {
+            assert!(!line.contains("{text") && !line.contains("{kept}") && !line.contains(", text") && !line.contains(", kept)"), "{line}");
+        }
+        let groq = include_str!("stt_groq.rs");
+        for line in groq.lines().filter(|l| l.contains("tracing::") && l.contains("transcript '")) {
+            assert!(line.contains("loggable(&text)"), "{line}");
+        }
     }
 
     #[test]

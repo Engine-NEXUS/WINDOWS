@@ -303,6 +303,37 @@ pub(crate) async fn resume<R: Runtime>(app: &AppHandle<R>, request_id: String, p
     }
 }
 
+/// Per-capability execution timeout so a hung network/bridge call never stalls a flow forever.
+fn cap_timeout_for(cap: &str) -> Duration {
+    match cap {
+        // longer than the request's own 30 s, so the request says what happened before the step gives up
+        "whatsapp.send" => Duration::from_secs(45),
+        _ => Duration::from_secs(15),
+    }
+}
+
+/// A send is being put up for approval: an older stored attempt of it must not run meanwhile.
+fn supersede_waiting_send(run: &FlowRun) {
+    let Some(inputs) = run.waiting_inputs() else { return };
+    let text = |k: &str| inputs.get(k).map(|v| v.text.clone()).unwrap_or_default();
+    if inputs.contains_key("number") {
+        crate::orchestrator::supersede_mcp_retry(
+            crate::mcp_client::McpServer::WhatsApp,
+            "send_message",
+            &serde_json::json!({ "recipient": text("number"), "message": text("body") }),
+        );
+    }
+}
+
+/// Why a step that ran past its limit failed. A send may still have gone.
+fn timed_out_reason(cap: &str) -> String {
+    if cap == "whatsapp.send" {
+        crate::mcp_client::unconfirmed_reason(crate::mcp_client::McpServer::WhatsApp)
+    } else {
+        format!("{cap} timed out")
+    }
+}
+
 async fn drive<R: Runtime>(app: &AppHandle<R>, mut run: FlowRun, request_id: String, cancel: Arc<AtomicBool>, mut said: Vec<String>) -> Outcome {
     let stopped = |run: &FlowRun| {
         tracing::info!("[FLOW] {}", run.stopped_line());
@@ -329,6 +360,7 @@ async fn drive<R: Runtime>(app: &AppHandle<R>, mut run: FlowRun, request_id: Str
                     return Outcome::Say(said.join(" "));
                 }
                 let prompt = if said.is_empty() { read_back } else { format!("{} {}", said.join(" "), read_back) };
+                supersede_waiting_send(&run);
                 let nonce = stash(run);
                 let pending = serde_json::json!({
                     "kind": "mcp",
@@ -345,7 +377,10 @@ async fn drive<R: Runtime>(app: &AppHandle<R>, mut run: FlowRun, request_id: Str
                 return Outcome::Asked;
             }
             Next::Run { cap, inputs } => {
-                let result = run_cap(app, cap, &inputs, &cancel).await;
+                let result = match tokio::time::timeout(cap_timeout_for(cap), run_cap(app, cap, &inputs, &cancel)).await {
+                    Ok(r) => r,
+                    Err(_) => Err(timed_out_reason(cap)),
+                };
                 // A stop that arrived while the step ran wins over its result: nothing more is said or done.
                 if cancel.load(Ordering::Relaxed) {
                     return stopped(&run);
@@ -498,6 +533,8 @@ async fn run_cap<R: Runtime>(app: &AppHandle<R>, cap: &str, inputs: &BTreeMap<St
             .await;
             if result.ok {
                 Ok((BTreeMap::new(), Some("Sent, sir.".into())))
+            } else if result.unconfirmed_write() {
+                Err(crate::mcp_client::unconfirmed_reason(McpServer::WhatsApp))
             } else {
                 Err(format!("WhatsApp did not accept it ({})", result.error.unwrap_or_else(|| "unknown error".into())))
             }
@@ -529,6 +566,25 @@ mod tests {
     fn paused() -> FlowRun {
         let flow = builtin().iter().find(|f| f.id == "mail_then_maps").cloned().unwrap();
         FlowRun::new(flow, &BTreeMap::new())
+    }
+
+    #[test]
+    fn asking_for_the_yes_drops_the_stored_retry_of_that_send() {
+        use crate::orchestrator::retry_hooks::{stash as stash_retry, take as take_retry, RETRY_TEST_GUARD};
+        let _slot = RETRY_TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        let flow = builtin().iter().find(|f| f.id == "mail_then_whatsapp").cloned().unwrap();
+        let said = |k: &str, v: &str| (k.to_string(), v.to_string());
+        let slots = BTreeMap::from([said("contact", "Ravi"), said("contact_number", "919876543210"), said("body", "flow retry test")]);
+        let mut run = FlowRun::new(flow, &slots);
+        let mail = |k: &str| (k.to_string(), Value { text: "m".into(), trust: Trust::Derived, origin: "an email".into() });
+        run.record(BTreeMap::from([mail("summary"), mail("ref")]));
+        assert!(matches!(run.next_action(), Next::Confirm { .. }));
+
+        let waiting = serde_json::json!({"recipient": "919876543210", "message": "flow retry test"});
+        take_retry();
+        stash_retry(crate::mcp_client::McpServer::WhatsApp, "send_message", &waiting);
+        supersede_waiting_send(&run);
+        assert!(!take_retry(), "the stored copy must not go while this one waits for a yes");
     }
 
     #[test]
@@ -592,5 +648,15 @@ mod tests {
         let msg = serde_json::json!({"payload": {"headers": [{"name": "From", "value": "\"Acme Events\" <hello@acme.example>"}]}});
         assert_eq!(sender_label(&msg), "an email from Acme Events");
         assert_eq!(sender_label(&serde_json::json!({})), "an email");
+    }
+}
+
+#[cfg(test)]
+mod send_limit_tests {
+    #[test]
+    fn a_send_that_outlasts_its_step_is_unconfirmed_not_failed() {
+        assert!(super::cap_timeout_for("whatsapp.send") > std::time::Duration::from_secs(30), "the request reports first");
+        assert!(super::timed_out_reason("whatsapp.send").contains("check WhatsApp"));
+        assert_eq!(super::timed_out_reason("mail.check"), "mail.check timed out");
     }
 }

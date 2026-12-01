@@ -114,6 +114,21 @@ describe("finishSpokenResult (result → done → idle handshake)", () => {
     expect(invokeMock).not.toHaveBeenCalled();
   });
 
+  it("the typing start line leaves the orb listening: no reset, no hide under the microphone", async () => {
+    __testSetCurrentRequestId("typing_start_1");
+    expect(finishSpokenResult("typing_start_1", { spokenText: "Ghostwriter on, sir." })).toBe(true);
+    expect(useAssistant.getState().state).toBe("listening");
+    // Rust opens the microphone and marks the key held; a late reset or hide would clear both.
+    useAssistant.getState().setKeyHeld(true);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(useAssistant.getState().state).toBe("listening");
+    expect(useAssistant.getState().visible).toBe(true);
+    expect(useAssistant.getState().keyHeld).toBe(true);
+    expect(invokeMock).toHaveBeenCalledWith("orchestrator_done", { requestId: "typing_start_1" });
+    expect(invokeMock).not.toHaveBeenCalledWith("start_stt_capture");
+    useAssistant.getState().setKeyHeld(false);
+  });
+
   it("ghost turns reopen at the 250ms Phase-4 beat (not 550ms)", async () => {
     useAssistant.setState({ ghostActive: true });
     expect(finishSpokenResult("req-1")).toBe(true);

@@ -60,6 +60,119 @@ const FRAME_STALL_DISARM: Duration = Duration::from_secs(2);
 fn frames_stalled(armed: bool, silent_for: Duration) -> bool {
     armed && silent_for > FRAME_STALL_DISARM
 }
+
+/// A session that has never delivered a single picture is given this long (a permission prompt, a slow model load, a camera
+/// another app still holds) before it is ended.
+const CAMERA_NEVER_STARTED_AFTER: Duration = Duration::from_secs(20);
+/// A session that WAS delivering and then went silent (unplugged, privacy shutter, another app took the camera, sleep).
+const CAMERA_LOST_AFTER: Duration = Duration::from_secs(8);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CameraGone {
+    No,
+    NeverStarted,
+    Lost,
+}
+
+/// Whether the camera has gone for good. Pure. Without this a dead camera left the session open forever, with the wake word
+/// muted (`suppresses_voice`) and the pointer doing nothing.
+fn camera_gone(ever_framed: bool, silent_for: Duration) -> CameraGone {
+    if ever_framed {
+        if silent_for > CAMERA_LOST_AFTER {
+            CameraGone::Lost
+        } else {
+            CameraGone::No
+        }
+    } else if silent_for > CAMERA_NEVER_STARTED_AFTER {
+        CameraGone::NeverStarted
+    } else {
+        CameraGone::No
+    }
+}
+
+fn camera_gone_line(g: CameraGone) -> &'static str {
+    match g {
+        CameraGone::NeverStarted => "Hand mode could not start, sir. The camera sent no pictures.",
+        CameraGone::Lost => "Hand mode stopped, sir. I lost the camera.",
+        CameraGone::No => "",
+    }
+}
+
+/// What NEXUS says for an error the hand window reported. The window's messages carry the browser's error name, so the
+/// cause is told apart: no permission, camera busy, no camera, camera stopped, model failed.
+pub fn error_line(message: &str) -> String {
+    let m = message.to_lowercase();
+    let has = |names: &[&str]| names.iter().any(|n| m.contains(n));
+    if has(&["notallowed", "permissiondenied", "securityerror"]) {
+        "Hand mode could not start, sir. Windows has not given NEXUS permission to use the camera. Turn on camera access for desktop apps in Settings, Privacy and security, Camera.".to_string()
+    } else if has(&["notreadable", "trackstart", "aborterror"]) {
+        "Hand mode could not start, sir. Another app is using the camera. Close it and ask again.".to_string()
+    } else if has(&["notfound", "devicesnotfound", "overconstrained"]) {
+        "Hand mode could not start, sir. I can't find a camera.".to_string()
+    } else if has(&["track ended"]) {
+        "Hand mode stopped, sir. The camera stopped sending pictures.".to_string()
+    } else if has(&["model", "wasm", "landmarker"]) {
+        "Hand mode could not start, sir. The hand model did not load.".to_string()
+    } else {
+        "Hand mode could not start, sir. The camera or the hand model is not available.".to_string()
+    }
+}
+
+/// Pure: a click must not land in a password field. `is_password` is what UI Automation said about the element under the
+/// click; unknown (the lookup failed or timed out) is allowed, because blocking every click whenever UI Automation hiccups
+/// would make the pointer unusable.
+pub fn password_decision(is_password: Option<bool>) -> Option<String> {
+    if is_password == Some(true) {
+        Some("password field".to_string())
+    } else {
+        None
+    }
+}
+
+// A drag holds the left button down. If NEXUS dies mid-drag the button would stay down until the user clicked, so a marker
+// file says "a button may be held" and the next start lets go once.
+static HELD_MARKER_DIR: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
+const HELD_MARKER_NAME: &str = "hand_button_held.marker";
+
+fn set_held_marker(dir: &std::path::Path, held: bool) {
+    let p = dir.join(HELD_MARKER_NAME);
+    if held {
+        let _ = std::fs::write(&p, "1");
+    } else {
+        let _ = std::fs::remove_file(&p);
+    }
+}
+
+fn mark_held(held: bool) {
+    if let Some(d) = HELD_MARKER_DIR.lock().clone() {
+        set_held_marker(&d, held);
+    }
+}
+
+/// If a previous run died with the button down, call `release` once and clear the marker. Returns whether it did.
+pub fn recover_held_button(dir: &std::path::Path, release: impl FnOnce()) -> bool {
+    let p = dir.join(HELD_MARKER_NAME);
+    if p.exists() {
+        release();
+        let _ = std::fs::remove_file(&p);
+        true
+    } else {
+        false
+    }
+}
+
+/// App start: let go of a left button a crashed run left held (a stray release is harmless when none is).
+pub fn recover_held_button_at_startup(dir: &std::path::Path) {
+    let did = recover_held_button(dir, || {
+        use enigo::{Direction, Enigo, Mouse, Settings};
+        if let Ok(mut e) = Enigo::new(&Settings::default()) {
+            let _ = e.button(enigo::Button::Left, Direction::Release);
+        }
+    });
+    if did {
+        println!("[HAND] a mouse button was left held by the last run: released it");
+    }
+}
 const TRACE_MAX_BYTES: u64 = 20_000_000;
 
 pub fn active() -> bool {
@@ -249,6 +362,8 @@ struct Session {
     covered: bool,
     /// Whether the camera-covered notice has already been spoken since the last time it cleared.
     covered_notified: bool,
+    /// At least one camera frame has arrived (a camera that never starts is told apart from one that was lost).
+    ever_framed: bool,
 }
 
 fn now_epoch_ms() -> f64 {
@@ -573,6 +688,10 @@ fn spawn_output_thread(snap: bool) -> mpsc::Sender<Out> {
                             continue;
                         }
                         let (x, y) = if snap { snapped_within(x, y, SNAP_DEADLINE) } else { (x, y) };
+                        if let Some(why) = password_decision(password_within(x, y, PASSWORD_DEADLINE)) {
+                            tracing::info!("hand: click blocked ({why})");
+                            continue;
+                        }
                         mv(&mut e, x, y);
                         let _ = e.button(to_btn(b), Direction::Click);
                     }
@@ -581,13 +700,19 @@ fn spawn_output_thread(snap: bool) -> mpsc::Sender<Out> {
                             tracing::info!("hand: drag blocked ({why})");
                             continue;
                         }
+                        if let Some(why) = password_decision(password_within(x, y, PASSWORD_DEADLINE)) {
+                            tracing::info!("hand: drag blocked ({why})");
+                            continue;
+                        }
                         mv(&mut e, x, y);
+                        mark_held(true);
                         let _ = e.button(enigo::Button::Left, Direction::Press);
                     }
                     // A release is always sent: a stuck-down button is worse than a stray release.
                     Out::Release(x, y) => {
                         mv(&mut e, x, y);
                         let _ = e.button(enigo::Button::Left, Direction::Release);
+                        mark_held(false);
                     }
                     Out::Scroll(lines) => {
                         if guard().is_none() {
@@ -603,6 +728,40 @@ fn spawn_output_thread(snap: bool) -> mpsc::Sender<Out> {
 }
 
 static SNAP_BUSY: AtomicBool = AtomicBool::new(false);
+static PASSWORD_BUSY: AtomicBool = AtomicBool::new(false);
+/// The password lookup may take this long; past it the click goes ahead (see `password_decision`).
+const PASSWORD_DEADLINE: Duration = Duration::from_millis(120);
+
+/// Does UI Automation say the element at this point is a password field? Off the output thread with a deadline, like the
+/// snap lookup: a hung provider costs one deadline, never a stalled pointer. None = unknown.
+fn password_within(x: i32, y: i32, deadline: Duration) -> Option<bool> {
+    if PASSWORD_BUSY.swap(true, Ordering::AcqRel) {
+        return None;
+    }
+    let (tx, rx) = mpsc::channel();
+    let spawned = std::thread::Builder::new().name("hand-pw".into()).spawn(move || {
+        let r = password_at(x, y);
+        PASSWORD_BUSY.store(false, Ordering::Release);
+        let _ = tx.send(r);
+    });
+    if spawned.is_err() {
+        PASSWORD_BUSY.store(false, Ordering::Release);
+        return None;
+    }
+    rx.recv_timeout(deadline).unwrap_or(None)
+}
+
+#[cfg(target_os = "windows")]
+fn password_at(x: i32, y: i32) -> Option<bool> {
+    let automation = uiautomation::UIAutomation::new().ok()?;
+    let el = automation.element_from_point(uiautomation::types::Point::new(x, y)).ok()?;
+    el.is_password().ok()
+}
+
+#[cfg(not(target_os = "windows"))]
+fn password_at(_x: i32, _y: i32) -> Option<bool> {
+    None
+}
 
 /// Runs the lookup off the output thread. A slow or hung UI Automation provider costs one deadline,
 /// never a stalled pointer or a delayed release; a late answer is dropped, and at most one lookup is
@@ -848,6 +1007,7 @@ pub async fn hand_frame<R: Runtime>(app: AppHandle<R>, frame: FrameIn) -> Result
         s.last_seq = n;
     }
     s.last_frame = now;
+    s.ever_framed = true;
 
     let hand = frame.lm.as_deref().and_then(to_hand);
     let t = s.started.elapsed().as_millis() as u64;
@@ -873,11 +1033,19 @@ pub async fn hand_frame<R: Runtime>(app: AppHandle<R>, frame: FrameIn) -> Result
         s.fps_window = (now, 0, s.fps_window.1 as f64 / span.as_secs_f64());
     }
 
-    // optional landmark trace (numbers only) for offline tuning
-    if let (Some(w), Some(lm)) = (s.trace.as_mut(), frame.lm.as_ref()) {
+    // optional landmark trace (numbers only, never an image) for offline replay (`hand_replay`): every frame is written,
+    // including "no hand" (`lm: null`), with the session time `t` and the capture epoch time `ts`, so a replay sees the
+    // same gaps the engine saw.
+    if let Some(w) = s.trace.as_mut() {
         if s.trace_bytes < TRACE_MAX_BYTES {
-            let pts: Vec<[f64; 3]> = lm.iter().map(|p| [(p[0] * 1e4).round() / 1e4, (p[1] * 1e4).round() / 1e4, (p[2] * 1e4).round() / 1e4]).collect();
-            if let Ok(line) = serde_json::to_string(&serde_json::json!({ "t": t, "lm": pts })) {
+            let lm_json = match frame.lm.as_ref() {
+                Some(lm) => {
+                    let pts: Vec<[f64; 3]> = lm.iter().map(|p| [(p[0] * 1e4).round() / 1e4, (p[1] * 1e4).round() / 1e4, (p[2] * 1e4).round() / 1e4]).collect();
+                    serde_json::json!(pts)
+                }
+                None => serde_json::Value::Null,
+            };
+            if let Ok(line) = serde_json::to_string(&serde_json::json!({ "t": t, "ts": capture.round(), "lm": lm_json })) {
                 s.trace_bytes += line.len() as u64 + 1;
                 let _ = writeln!(w, "{line}");
             }
@@ -1069,11 +1237,7 @@ pub async fn hand_error<R: Runtime>(app: AppHandle<R>, message: String) -> Resul
     if active() {
         stop(&app, "error");
         let (request_id, _) = crate::orchestrator::install_new_request(crate::orchestrator::Subsystem::LocalCommand);
-        crate::orchestrator::speak_line(
-            &app,
-            "Hand mode could not start, sir. The camera or the hand model is not available.".to_string(),
-            &request_id,
-        );
+        crate::orchestrator::speak_line(&app, error_line(&message), &request_id);
         crate::orchestrator::clear_active_request(&request_id);
     }
     Ok(())
@@ -1183,7 +1347,9 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String> {
         gpu_busy_notified: false,
         covered: false,
         covered_notified: false,
+        ever_framed: false,
     });
+    *HELD_MARKER_DIR.lock() = app.path().app_data_dir().ok();
     if read_bool(app, "handFocusMode", true) {
         let ep = crate::focus_mode::acquire("hand");
         FOCUS_EPOCH.store(ep, Ordering::SeqCst);
@@ -1237,6 +1403,31 @@ pub fn stop<R: Runtime>(app: &AppHandle<R>, reason: &str) {
     let _ = crate::dyn_windows::destroy_window(app, "hand");
     let _ = app.emit("hand:stopped", ());
     println!("[HAND] mode OFF ({reason})");
+}
+
+/// App quit: let go of a held button and stop the output thread. Touches no windows (they are closing; the window library
+/// panics if asked to do window work this late). Nothing is said.
+pub fn release_for_exit() {
+    let taken = SESSION.lock().take();
+    let Some(mut s) = taken else { return };
+    for a in s.engine.set_armed(false, "exit") {
+        if let Action::DragEnd { x, y } = a {
+            let _ = s.out.send(Out::Release(x, y));
+        }
+    }
+    let _ = s.out.send(Out::Stop);
+    std::thread::sleep(Duration::from_millis(150)); // let the output thread send the release before the process ends
+}
+
+/// The laptop woke from sleep: the camera stream is gone or stale, so Hand Mode ends (it can be started again by voice).
+pub fn stop_on_resume<R: Runtime>(app: &AppHandle<R>) {
+    if !active() {
+        return;
+    }
+    stop(app, "resume-from-sleep");
+    let (request_id, _) = crate::orchestrator::install_new_request(crate::orchestrator::Subsystem::LocalCommand);
+    crate::orchestrator::speak_line(app, "Hand mode stopped when the laptop slept, sir. Ask again when you want it.".to_string(), &request_id);
+    crate::orchestrator::clear_active_request(&request_id);
 }
 
 pub fn set_live<R: Runtime>(app: &AppHandle<R>, live: bool) -> bool {
@@ -1339,6 +1530,16 @@ fn spawn_watchdog<R: Runtime>(app: AppHandle<R>) {
                 disarm(&app, "camera-stalled");
                 continue;
             }
+            let ever = SESSION.lock().as_ref().map_or(true, |s| s.ever_framed);
+            let gone = camera_gone(ever, silent_for);
+            if gone != CameraGone::No {
+                println!("[HAND] camera gone ({gone:?}, silent {}s): ending hand mode", silent_for.as_secs());
+                stop(&app, "camera-lost");
+                let (request_id, _) = crate::orchestrator::install_new_request(crate::orchestrator::Subsystem::LocalCommand);
+                crate::orchestrator::speak_line(&app, camera_gone_line(gone).to_string(), &request_id);
+                crate::orchestrator::clear_active_request(&request_id);
+                return;
+            }
             if armed && LIVE.load(Ordering::Relaxed) {
                 let last = LAST_SET.load(Ordering::Relaxed);
                 if last != i64::MIN {
@@ -1435,5 +1636,51 @@ mod tests {
         assert!(guard_decision("Task Manager", "taskmgr.exe", true, false).is_some());
         // We are admin ourselves: elevated targets are reachable.
         assert!(guard_decision("Task Manager", "taskmgr.exe", true, true).is_none());
+    }
+
+    #[test]
+    fn a_dead_camera_ends_the_session_but_a_slow_start_does_not() {
+        let secs = Duration::from_secs;
+        assert_eq!(camera_gone(true, secs(3)), CameraGone::No, "a short gap in frames is normal");
+        assert_eq!(camera_gone(true, CAMERA_LOST_AFTER + secs(1)), CameraGone::Lost);
+        assert_eq!(camera_gone(false, secs(12)), CameraGone::No, "a slow start (permission, model load) is not a dead camera");
+        assert_eq!(camera_gone(false, CAMERA_NEVER_STARTED_AFTER + secs(1)), CameraGone::NeverStarted);
+        assert!(camera_gone_line(CameraGone::Lost).contains("lost the camera"));
+        assert!(camera_gone_line(CameraGone::NeverStarted).contains("no pictures"));
+    }
+
+    #[test]
+    fn each_camera_failure_gets_its_own_honest_line() {
+        assert!(error_line("camera unavailable (NotAllowedError)").contains("permission"));
+        assert!(error_line("camera unavailable (NotReadableError)").contains("Another app is using the camera"));
+        assert!(error_line("camera unavailable (NotFoundError)").contains("can't find a camera"));
+        assert!(error_line("camera track ended").contains("stopped sending pictures"));
+        assert!(error_line("hand model failed to load (wasm)").contains("model did not load"));
+        assert!(error_line("something odd").contains("camera or the hand model"));
+        // the permission line must not claim the camera is busy, and vice versa
+        assert!(!error_line("camera unavailable (NotAllowedError)").contains("Another app"));
+    }
+
+    #[test]
+    fn a_click_into_a_password_field_is_refused_and_an_unknown_one_is_not() {
+        assert_eq!(password_decision(Some(true)).as_deref(), Some("password field"));
+        assert_eq!(password_decision(Some(false)), None);
+        assert_eq!(password_decision(None), None, "a failed lookup must not block every click");
+    }
+
+    #[test]
+    fn a_button_left_held_by_a_dead_run_is_released_once_at_the_next_start() {
+        let dir = std::env::temp_dir().join(format!("nexus-hand-held-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut released = 0;
+        assert!(!recover_held_button(&dir, || released += 1), "no marker, nothing to release");
+        set_held_marker(&dir, true);
+        assert!(recover_held_button(&dir, || released += 1), "a marker means a button may be held");
+        assert!(!recover_held_button(&dir, || released += 1), "and only once");
+        assert_eq!(released, 1);
+        set_held_marker(&dir, true);
+        set_held_marker(&dir, false);
+        assert!(!recover_held_button(&dir, || released += 1), "a clean release removes the marker");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

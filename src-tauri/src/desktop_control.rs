@@ -441,8 +441,96 @@ impl ChoiceSlot {
     }
 }
 
+/// Why dictated text was not typed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InsertError {
+    /// The focused field says it is a password box.
+    Password,
+    /// The field did not say whether it is a password box, so nothing is typed into it.
+    PasswordUnknown,
+    /// The field is disabled or not on screen.
+    Unavailable,
+    /// The cursor moved to another field while it was being looked at.
+    FieldChanged,
+    /// The window changed, is protected or runs as administrator (the window check's own words).
+    Window(String),
+    Stopped,
+    /// Windows refused the key presses or the paste.
+    Send(String),
+}
+
+impl InsertError {
+    /// What to tell the user.
+    pub fn line(&self) -> String {
+        match self {
+            Self::Password => "That's a password field, sir. I never type into those.".into(),
+            Self::PasswordUnknown => "I couldn't check whether that field takes a password, sir, so I didn't type.".into(),
+            Self::Unavailable => "That field is switched off or hidden, sir, so I didn't type.".into(),
+            Self::FieldChanged => "The cursor moved to another field, sir, so I didn't type.".into(),
+            Self::Window(why) => format!("I didn't type, sir. {why}"),
+            Self::Stopped => "Stopped before typing, sir.".into(),
+            Self::Send(_) => "Windows didn't accept the typing, sir.".into(),
+        }
+    }
+    /// May the text be shown again so it can be copied? Not when it was aimed at a password or protected place.
+    pub fn may_keep(&self) -> bool {
+        match self {
+            Self::Password => false,
+            Self::Window(why) => !why.contains("protected"),
+            _ => true,
+        }
+    }
+    /// A short code for the log (never the text).
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Password => "password",
+            Self::PasswordUnknown => "password_unknown",
+            Self::Unavailable => "unavailable",
+            Self::FieldChanged => "field_changed",
+            Self::Window(_) => "window",
+            Self::Stopped => "stopped",
+            Self::Send(_) => "send_failed",
+        }
+    }
+}
+
+/// May the focused field be typed into? `None` means the field did not answer. Only the password question fails
+/// closed: a field that cannot say it is disabled or hidden is still typed into. Pure.
+pub(crate) fn precheck(password: Option<bool>, enabled: Option<bool>, offscreen: Option<bool>) -> Option<InsertError> {
+    match (password, enabled, offscreen) {
+        (Some(true), _, _) => Some(InsertError::Password),
+        (None, _, _) => Some(InsertError::PasswordUnknown),
+        (_, Some(false), _) | (_, _, Some(true)) => Some(InsertError::Unavailable),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_the_password_question_stops_typing_when_a_field_does_not_answer() {
+        use super::{precheck, InsertError};
+        assert_eq!(precheck(Some(false), Some(true), Some(false)), None);
+        assert_eq!(precheck(Some(false), None, None), None, "unreadable details are not a failure");
+        assert_eq!(precheck(Some(true), Some(true), Some(false)), Some(InsertError::Password));
+        assert_eq!(precheck(None, Some(true), Some(false)), Some(InsertError::PasswordUnknown));
+        assert_eq!(precheck(Some(false), Some(false), None), Some(InsertError::Unavailable));
+        assert_eq!(precheck(Some(false), None, Some(true)), Some(InsertError::Unavailable));
+    }
+
+    #[test]
+    fn every_reason_has_its_own_line_and_password_text_is_not_kept() {
+        use super::InsertError as E;
+        let all = [E::Password, E::PasswordUnknown, E::Unavailable, E::FieldChanged, E::Window("The target window changed.".into()),
+            E::Stopped, E::Send("x".into())];
+        let lines: std::collections::HashSet<String> = all.iter().map(E::line).collect();
+        let codes: std::collections::HashSet<&str> = all.iter().map(E::code).collect();
+        assert_eq!((lines.len(), codes.len()), (all.len(), all.len()));
+        assert!(!E::Password.may_keep());
+        assert!(!E::Window("That window is protected.".into()).may_keep());
+        assert!(E::PasswordUnknown.may_keep() && E::FieldChanged.may_keep());
+    }
+
     use super::*;
     fn win() -> WindowIdentity {
         WindowIdentity {

@@ -674,6 +674,11 @@ impl FlowRun {
         Next::Run { cap: spec.id, inputs }
     }
 
+    /// The inputs of the step that is waiting to run (what a confirmation asks about).
+    pub(crate) fn waiting_inputs(&self) -> Option<BTreeMap<String, Value>> {
+        self.flow.steps.get(self.next).and_then(|step| self.resolve(step).ok())
+    }
+
     /// Store the outputs of the step `next_action` returned and move to the following step.
     pub fn record(&mut self, outputs: BTreeMap<String, Value>) {
         if let Some(step) = self.flow.steps.get(self.next) {
@@ -932,6 +937,16 @@ mod tests {
         run.approve();
         assert!(matches!(run.advance(&fake), Progress::Done { .. }));
         assert_eq!(*fake.calls.borrow(), vec!["mail.check".to_string(), "whatsapp.send".to_string()]);
+    }
+
+    #[test]
+    fn the_inputs_waiting_for_the_yes_name_the_send() {
+        let fake = Fake::new("");
+        let mut run = FlowRun::new(flow("mail_then_whatsapp"), &wa_slots());
+        assert!(matches!(run.advance(&fake), Progress::Confirm { .. }));
+        let inputs = run.waiting_inputs().expect("a step is waiting");
+        assert_eq!(inputs.get("number").map(|v| v.text.as_str()), Some("919876543210"));
+        assert_eq!(inputs.get("body").map(|v| v.text.as_str()), Some("test message"));
     }
 
     #[test]

@@ -70,6 +70,15 @@ export function isLikelyCovered(avgBrightness: number, variance: number): boolea
   return avgBrightness < 12 && variance < 4;
 }
 
+/** A webcam delivers dark, flat frames for its first moments (exposure settling). The "covered" judgement is ignored until
+ *  the camera has been delivering for this long, so a slow warm-up is never announced as a covered lens. */
+export const COVER_WARMUP_MS = 3000;
+
+/** Is the camera past its warm-up (first frame seen at `firstFrameMs`)? Pure. */
+export function warmedUp(nowMs: number, firstFrameMs: number | null): boolean {
+  return firstFrameMs !== null && nowMs - firstFrameMs >= COVER_WARMUP_MS;
+}
+
 export function median(xs: number[]): number {
   if (xs.length === 0) return Infinity;
   const s = [...xs].sort((a, b) => a - b);

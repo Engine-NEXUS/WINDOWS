@@ -37,7 +37,7 @@ A log-only probe, `[LOCKED]` lines, switched on by an env var. The owner locks t
 4. What does `powercfg /a` report (S0 Modern Standby or S3)? In Modern Standby, how long until the Win32 app is frozen with the screen off?
 5. Does `shutdown /s /t 0` and `SetSuspendState` work from the locked session, and does a blocking app stop the shutdown?
 
-**Probe written (2026-11-16), not compiled or run:** `src-tauri/src/locked_probe.rs`. Start NEXUS with `NEXUS_LOCKED_PROBE=1`; it logs `[LOCKED] t=+Ns locked=<bool> mic_callbacks_5s=<n>` every 5 s plus a line on each lock/unlock. Zero callbacks while locked = the microphone stopped. Spoken answers show in the usual `tts: speaking` lines; wake/transcript lines show the rest. Measured on the machine this session ran on: `powercfg /a` = S3 only, no Modern Standby (re-check on the real laptop).
+**Probe written (2026-11-16), not compiled or run:** `src-tauri/src/locked_probe.rs`. Start NEXUS with `NEXUS_LOCKED_PROBE=1`; it logs `[LOCKED] t=+Ns locked=<bool> mic_callbacks_5s=<n>` every 5 s plus a line on each lock/unlock. Zero callbacks while locked = the microphone stopped. Spoken answers show in the usual `tts: speaking` lines; wake/transcript lines show the rest. Measured on the machine this session ran on: `powercfg /a` = S3 only, no Modern Standby. **Correction (2026-11-27, owner's real laptop):** it has Modern Standby (S0 Low Power Idle, network connected), no S3; NEXUS kept hearing for about 5 minutes after the screen went off, then Windows suspended it (see `203-agent-finish-informing-and-sleep-awake-plan.md`).
 
 This decides whether L1 to L3 are small or need a native (no-frontend) path.
 

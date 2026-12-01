@@ -57,6 +57,10 @@ pub enum McpServer {
     Amazon,
 }
 
+/// Held by every test that points the bridge somewhere (the hook is process-wide).
+#[cfg(test)]
+pub static TEST_WHATSAPP_GUARD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Test hook: point the WhatsApp bridge at a local mock server.
 #[cfg(test)]
 pub static TEST_WHATSAPP_URL: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
@@ -200,9 +204,42 @@ struct JsonRpcError {
 
 // ─── MCP Call Result ────────────────────────────────────────────────────
 
+/// What is known about whether a call reached the server and acted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum Delivery {
+    /// It succeeded.
+    Done,
+    /// It never left NEXUS (refused here, breaker open, or no connection).
+    NotSent,
+    /// The server answered that it would not do it.
+    Rejected,
+    /// It was sent and no clear answer came back: it may have happened.
+    Unknown,
+}
+
+/// A failure to send the request: only a connection that was never made proves nothing was delivered. Pure.
+fn delivery_of_send_error(never_connected: bool) -> Delivery {
+    if never_connected {
+        Delivery::NotSent
+    } else {
+        Delivery::Unknown
+    }
+}
+
+/// An HTTP error status: the 4xx family is a refusal; a server error may come after the work was done. Pure.
+fn delivery_of_status(status: u16) -> Delivery {
+    if (400..500).contains(&status) && status != 408 {
+        Delivery::Rejected
+    } else {
+        Delivery::Unknown
+    }
+}
+
 /// The result of calling an MCP tool.
 #[derive(Debug, Clone, Serialize)]
 pub struct McpCallResult {
+    /// What is known about delivery.
+    pub delivery: Delivery,
     /// Whether the call succeeded.
     pub ok: bool,
     /// The tool result data (text, structured data, etc.).
@@ -215,6 +252,22 @@ pub struct McpCallResult {
     pub tool: String,
     /// Round-trip latency in milliseconds.
     pub latency_ms: u64,
+}
+
+impl McpCallResult {
+    /// A change (send, order, booking) that may or may not have happened. It must never be repeated by itself.
+    pub fn unconfirmed_write(&self) -> bool {
+        !self.ok && self.delivery == Delivery::Unknown && self.server.requires_confirmation(&self.tool)
+    }
+}
+
+/// What to say about an unconfirmed change, without a closing full stop (flows put it inside a sentence).
+pub fn unconfirmed_reason(server: McpServer) -> String {
+    if server == McpServer::WhatsApp {
+        "I couldn't confirm the message went, so please check WhatsApp before asking again".to_string()
+    } else {
+        format!("I couldn't confirm that went through, so please check {} before asking again", server.name())
+    }
 }
 
 // ─── Circuit breaker + audit log ────────────────────────────────────
@@ -360,11 +413,14 @@ pub async fn call_tool(
     client: &reqwest::Client,
     auth_token: Option<&str>,
 ) -> McpCallResult {
+    // This attempt replaces a stored retry of the same act, whatever becomes of it.
+    crate::orchestrator::supersede_mcp_retry(server, tool, &params);
     // Hard stop before anything else — not even the breaker or the network.
     if let Some(reason) = server.blocked_reason(tool) {
         tracing::warn!("mcp: refused {}::{tool} — {reason}", server.name());
         audit_call(server, &format!("BLOCKED:{tool}"), false, 0);
         return McpCallResult {
+            delivery: Delivery::NotSent,
             ok: false,
             data: serde_json::Value::Null,
             error: Some(reason.to_string()),
@@ -375,6 +431,7 @@ pub async fn call_tool(
     }
     if let Some(blocked) = breaker_check(server) {
         return McpCallResult {
+            delivery: Delivery::NotSent,
             ok: false,
             data: serde_json::Value::Null,
             error: Some(blocked),
@@ -440,6 +497,7 @@ async fn call_tool_inner(
                 tracing::warn!("mcp: {} request failed: {}", server_name, e);
             }
             return McpCallResult {
+                delivery: delivery_of_send_error(e.is_connect() || e.is_builder()),
                 ok: false,
                 data: serde_json::Value::Null,
                 error: Some(format!("request failed: {}", e)),
@@ -455,6 +513,7 @@ async fn call_tool_inner(
         let body = resp.text().await.unwrap_or_default();
         tracing::warn!("mcp: {} returned HTTP {}: {}", server_name, status, body);
         return McpCallResult {
+            delivery: delivery_of_status(status.as_u16()),
             ok: false,
             data: serde_json::Value::Null,
             error: Some(format!("HTTP {}: {}", status, body)),
@@ -482,6 +541,7 @@ async fn call_tool_inner(
         Ok(b) => b,
         Err(e) => {
             return McpCallResult {
+                delivery: Delivery::Unknown,
                 ok: false,
                 data: serde_json::Value::Null,
                 error: Some(format!("response read error: {}", e)),
@@ -509,6 +569,7 @@ async fn call_tool_inner(
             Err(e) => {
                 tracing::warn!("mcp: {} response parse error: {} (body: {})", server_name, e, body);
                 return McpCallResult {
+                    delivery: Delivery::Unknown,
                     ok: false,
                     data: serde_json::Value::Null,
                     error: Some(format!("response parse error: {}", e)),
@@ -524,6 +585,7 @@ async fn call_tool_inner(
     if let Some(err) = rpc_resp.error {
         tracing::warn!("mcp: {} RPC error: {} ({})", server_name, err.message, err.code);
         return McpCallResult {
+            delivery: Delivery::Rejected,
             ok: false,
             data: serde_json::Value::Null,
             error: Some(format!("RPC error {}: {}", err.code, err.message)),
@@ -543,6 +605,7 @@ async fn call_tool_inner(
             &body[..body.len().min(300)]
         );
         return McpCallResult {
+            delivery: Delivery::Unknown,
             ok: false,
             data: serde_json::Value::Null,
             error: Some("empty MCP response (no result)".to_string()),
@@ -559,6 +622,7 @@ async fn call_tool_inner(
     );
 
     McpCallResult {
+        delivery: Delivery::Done,
         ok: true,
         data,
         error: None,
@@ -1123,6 +1187,7 @@ mod tests {
 
     #[tokio::test]
     async fn call_tool_refuses_blocked_tools_without_touching_the_network() {
+        let _shared = TEST_WHATSAPP_GUARD.lock().unwrap_or_else(|e| e.into_inner());
         // Port 1 is never listening: if the guard failed this would be a connect error, not the policy text.
         *TEST_WHATSAPP_URL.lock().unwrap() = Some("http://127.0.0.1:1/mcp".into());
         let client = reqwest::Client::new();
@@ -1140,6 +1205,7 @@ mod tests {
     fn full_text_is_not_capped_like_spoken_text() {
         let big = "x".repeat(9000);
         let r = McpCallResult {
+            delivery: Delivery::Done,
             ok: true,
             data: serde_json::json!({"content": [{"type": "text", "text": big}]}),
             error: None,
@@ -1153,6 +1219,7 @@ mod tests {
 
     #[test]
     fn test_mcp_server_urls() {
+        let _shared = TEST_WHATSAPP_GUARD.lock().unwrap_or_else(|e| e.into_inner());
         *TEST_WHATSAPP_URL.lock().unwrap() = None;
         assert_eq!(McpServer::SwiggyFood.url(), "https://mcp.swiggy.com/food");
         assert_eq!(McpServer::SwiggyInstamart.url(), "https://mcp.swiggy.com/im");
@@ -1259,6 +1326,7 @@ mod tests {
     #[test]
     fn test_extract_text_from_mcp_content() {
         let result = McpCallResult {
+            delivery: Delivery::Done,
             ok: true,
             data: serde_json::json!({
                 "content": [
@@ -1276,6 +1344,7 @@ mod tests {
     #[test]
     fn test_extract_text_from_direct_field() {
         let result = McpCallResult {
+            delivery: Delivery::Done,
             ok: true,
             data: serde_json::json!({"text": "Message sent successfully"}),
             error: None,
@@ -1289,6 +1358,7 @@ mod tests {
     #[test]
     fn test_extract_text_fallback_to_json() {
         let result = McpCallResult {
+            delivery: Delivery::Done,
             ok: true,
             data: serde_json::json!({"restaurants": ["Pizza Hut", "Dominos"]}),
             error: None,
@@ -1328,6 +1398,7 @@ mod tests {
     fn test_extract_text_truncates_long_output() {
         let big: String = "x".repeat(9000);
         let result = McpCallResult {
+            delivery: Delivery::Done,
             ok: true,
             data: serde_json::json!({"text": big}),
             error: None,
@@ -1473,5 +1544,125 @@ mod tests {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod delivery_tests {
+    use super::*;
+
+    /// A bridge that answers every request with `status` and `body`; `None` = it reads and hangs up without a word.
+    fn bridge(answer: Option<(u16, &'static str)>) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+        let seen = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = seen.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut sock) = stream else { return };
+                let mut buf = [0u8; 16384];
+                let _ = sock.read(&mut buf);
+                count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if let Some((status, body)) = answer {
+                    let _ = write!(sock, "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                }
+            }
+        });
+        (url, seen)
+    }
+
+    async fn send_to(url: String) -> McpCallResult {
+        // the hook is process-wide: every test that points it somewhere holds this
+        let _shared = TEST_WHATSAPP_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        *TEST_WHATSAPP_URL.lock().unwrap_or_else(|e| e.into_inner()) = Some(url);
+        let client = reqwest::Client::builder().no_proxy().connect_timeout(Duration::from_secs(3)).build().unwrap();
+        // the inner call: neither the circuit breaker nor the audit log takes part
+        let r = call_tool_inner(McpServer::WhatsApp, "send_message", serde_json::json!({"recipient": "1", "message": "hi"}), &client, None).await;
+        *TEST_WHATSAPP_URL.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        r
+    }
+
+    #[tokio::test]
+    async fn only_a_send_that_never_arrived_or_was_refused_counts_as_not_sent() {
+        let closed = {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            format!("http://{}/mcp", l.local_addr().unwrap())
+        };
+        let r = send_to(closed).await;
+        assert_eq!(r.delivery, Delivery::NotSent, "{:?}", r.error);
+        assert!(!r.unconfirmed_write());
+
+        for (answer, want) in [
+            (Some((400, "{}")), Delivery::Rejected),
+            (Some((200, r#"{"jsonrpc":"2.0","id":1,"error":{"code":-1,"message":"no"}}"#)), Delivery::Rejected),
+            (Some((500, "{}")), Delivery::Unknown),
+            (Some((200, "not json")), Delivery::Unknown),
+            (Some((200, r#"{"jsonrpc":"2.0","id":1}"#)), Delivery::Unknown),
+            (None, Delivery::Unknown),
+            (Some((200, r#"{"jsonrpc":"2.0","id":1,"result":{}}"#)), Delivery::Done),
+        ] {
+            let (url, seen) = bridge(answer);
+            let r = send_to(url).await;
+            assert_eq!(r.delivery, want, "{answer:?} -> {:?}", r.error);
+            assert_eq!(r.unconfirmed_write(), want == Delivery::Unknown, "{answer:?}");
+            assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 1, "exactly one request: {answer:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn sending_again_drops_the_stored_retry_of_that_message() {
+        use crate::orchestrator::retry_hooks::{stash as test_stash_retry, take as test_take_retry, RETRY_TEST_GUARD};
+        let _slot = RETRY_TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        let _shared = TEST_WHATSAPP_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        let (url, seen) = bridge(Some((200, r#"{"jsonrpc":"2.0","id":1,"result":{}}"#)));
+        *TEST_WHATSAPP_URL.lock().unwrap_or_else(|e| e.into_inner()) = Some(url);
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let first = serde_json::json!({"recipient": "retry-test-one", "message": "retry test one"});
+        let other = serde_json::json!({"recipient": "retry-test-two", "message": "retry test two"});
+
+        test_take_retry();
+        test_stash_retry(McpServer::WhatsApp, "send_message", &first);
+        call_tool(McpServer::WhatsApp, "send_message", other.clone(), &client, None).await;
+        assert!(test_take_retry(), "another person's message is still waiting to go");
+
+        test_stash_retry(McpServer::WhatsApp, "send_message", &first);
+        call_tool(McpServer::WhatsApp, "send_message", first, &client, None).await;
+        assert!(!test_take_retry(), "sent again by the user: the stored copy must not follow it");
+        *TEST_WHATSAPP_URL.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        assert!(seen.load(std::sync::atomic::Ordering::SeqCst) <= 2);
+    }
+
+    #[test]
+    fn a_lost_answer_to_a_read_is_not_an_unconfirmed_change() {
+        let mut r = McpCallResult {
+            delivery: Delivery::Unknown,
+            ok: false,
+            data: serde_json::Value::Null,
+            error: None,
+            server: McpServer::WhatsApp,
+            tool: "list_chats".into(),
+            latency_ms: 0,
+        };
+        assert!(!r.unconfirmed_write());
+        r.tool = "send_message".into();
+        assert!(r.unconfirmed_write());
+        assert!(unconfirmed_reason(McpServer::WhatsApp).contains("check WhatsApp before asking again"));
+        assert_eq!(delivery_of_status(408), Delivery::Unknown, "a request timeout says nothing");
+    }
+
+    /// Both places that handle a failed call must leave an unconfirmed change alone: no stored retry.
+    #[test]
+    fn an_unconfirmed_change_is_never_queued_to_run_again() {
+        let src = include_str!("orchestrator.rs");
+        let prod = &src[..src.find("#[cfg(test)]").unwrap_or(src.len())];
+        let stashes: Vec<usize> = prod.match_indices("stash_mcp_retry(server, tool, &params);").map(|(i, _)| i).collect();
+        assert_eq!(stashes.len(), 2, "a new place stores retries: check it here");
+        for at in stashes {
+            let before = &prod[at.saturating_sub(700)..at];
+            assert!(before.contains("result.unconfirmed_write()"), "a retry is stored without checking delivery");
+        }
+        let flow = include_str!("flows/live.rs");
+        assert!(flow.contains("} else if result.unconfirmed_write() {"));
     }
 }

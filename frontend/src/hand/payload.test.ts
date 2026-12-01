@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HAND_CONNECTIONS, cameraHint, chooseDelegate, isLikelyCovered, median, needsCpuTrial, percentile, shouldProcessFrame, statusLine, toPayload, type HudState } from "./payload";
+import { COVER_WARMUP_MS, HAND_CONNECTIONS, cameraHint, chooseDelegate, isLikelyCovered, median, needsCpuTrial, percentile, shouldProcessFrame, statusLine, toPayload, warmedUp, type HudState } from "./payload";
 
 const pts = (n: number) => Array.from({ length: n }, (_, i) => ({ x: i / 100, y: 0.5, z: -0.01 }));
 
@@ -115,5 +115,13 @@ describe("toPayload sequence", () => {
   it("carries the frame counter when given and omits it otherwise", () => {
     expect(toPayload(undefined, 1, 1, 1, 7).seq).toBe(7);
     expect("seq" in toPayload(undefined, 1, 1)).toBe(false);
+  });
+});
+
+describe("camera warm-up", () => {
+  it("the covered judgement waits until the camera has delivered for the warm-up time", () => {
+    expect(warmedUp(1000, null)).toBe(false);
+    expect(warmedUp(1000 + COVER_WARMUP_MS - 1, 1000)).toBe(false);
+    expect(warmedUp(1000 + COVER_WARMUP_MS, 1000)).toBe(true);
   });
 });

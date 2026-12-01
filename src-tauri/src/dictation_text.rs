@@ -40,17 +40,19 @@ fn is_marker(w: &str) -> bool {
     w.len() == 1 && w.chars().next().map_or(false, |c| PUNCT_CHARS.contains(&c))
 }
 
-/// Lowercase words; trailing `, . ? ! : ;` are split off as marker words, other edge punctuation dropped.
+/// Words as they were written (capitals kept: names and acronyms arrive correct from speech-to-text, and every match
+/// below ignores case). Trailing `, . ? ! : ;` are split off as marker words, other edge punctuation dropped; `+`, `#`
+/// and `@` belong to words ("C++", "C#", "#tag", "@name").
 fn words_of(raw: &str) -> Vec<String> {
     let mut out = Vec::new();
     for tok in raw.split_whitespace() {
-        let mut core = tok.trim_start_matches(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '$' || c == '%'));
+        let mut core = tok.trim_start_matches(|c: char| !(c.is_alphanumeric() || matches!(c, '\'' | '$' | '%' | '#' | '@')));
         let mut trailing: Vec<char> = Vec::new();
         while let Some(last) = core.chars().last() {
             if PUNCT_CHARS.contains(&last) {
                 trailing.push(last);
                 core = &core[..core.len() - last.len_utf8()];
-            } else if last.is_alphanumeric() || last == '%' || last == '\'' {
+            } else if last.is_alphanumeric() || matches!(last, '%' | '\'' | '+' | '#') {
                 break;
             } else {
                 core = &core[..core.len() - last.len_utf8()]; // quotes, brackets, dashes
@@ -58,7 +60,7 @@ fn words_of(raw: &str) -> Vec<String> {
         }
         let core = core.trim_matches('\'');
         if !core.is_empty() {
-            out.push(core.to_lowercase());
+            out.push(core.to_string());
         }
         for c in trailing.into_iter().rev() {
             out.push(c.to_string());
@@ -74,7 +76,7 @@ fn plain(words: &[String]) -> Vec<&str> {
 
 fn is_scratch_phrase(words: &[String]) -> bool {
     matches!(
-        plain(words).join(" ").as_str(),
+        plain(words).join(" ").to_lowercase().as_str(),
         "scratch that" | "delete that" | "undo that" | "remove that" | "strike that" | "never mind that"
     )
 }
@@ -98,7 +100,7 @@ enum Tok {
 const SCRATCH_MID: &[&[&str]] = &[&["scratch", "that"], &["delete", "that"], &["strike", "that"]];
 
 fn starts_with_phrase(w: &[String], i: usize, phrase: &[&str]) -> bool {
-    i + phrase.len() <= w.len() && phrase.iter().enumerate().all(|(k, p)| w[i + k] == *p)
+    i + phrase.len() <= w.len() && phrase.iter().enumerate().all(|(k, p)| w[i + k].eq_ignore_ascii_case(p))
 }
 
 /// Everything after `from` is punctuation markers (or nothing).
@@ -227,23 +229,24 @@ fn tens(word: &str) -> Option<u32> {
 
 /// 0..=99 starting at `i`: (value, words used).
 fn number_at(w: &[String], i: usize) -> Option<(u32, usize)> {
-    let first = w.get(i)?;
-    if let Some(t) = tens(first) {
-        if let Some(n) = w.get(i + 1).and_then(|x| small_number(x)).filter(|n| (1..=9).contains(n)) {
+    let first = w.get(i)?.to_lowercase();
+    if let Some(t) = tens(&first) {
+        if let Some(n) = w.get(i + 1).and_then(|x| small_number(&x.to_lowercase())).filter(|n| (1..=9).contains(n)) {
             return Some((t + n, 2));
         }
         return Some((t, 1));
     }
-    small_number(first).map(|n| (n, 1))
+    small_number(&first).map(|n| (n, 1))
 }
 
 /// Unit words that make a number a quantity worth writing as digits: (written unit, words used).
 fn unit_after(w: &[String], i: usize) -> Option<(String, usize)> {
-    let a = w.get(i)?.as_str();
+    let lower = w.get(i)?.to_lowercase();
+    let a = lower.as_str();
     match a {
         "percent" => Some(("%".to_string(), 1)),
         "pm" | "am" => Some((a.to_string(), 1)),
-        "p" | "a" if w.get(i + 1).map(|x| x.as_str()) == Some("m") => Some((format!("{a}m"), 2)),
+        "p" | "a" if w.get(i + 1).is_some_and(|x| x.eq_ignore_ascii_case("m")) => Some((format!("{a}m"), 2)),
         "dollars" | "dollar" => Some(("dollars".to_string(), 1)),
         "rupees" | "rupee" => Some(("rupees".to_string(), 1)),
         "o'clock" => Some(("o'clock".to_string(), 1)),
@@ -269,7 +272,7 @@ pub fn clean(raw: &str, ctx: &Ctx) -> Cleaned {
 
     let mut words = words_of(raw);
     // "Nexus, scratch that." — a leading address is not dictation.
-    while words.first().map_or(false, |w| w == "nexus") && plain(&words).len() > 1 {
+    while words.first().map_or(false, |w| w.eq_ignore_ascii_case("nexus")) && plain(&words).len() > 1 {
         words.remove(0);
         while words.first().map_or(false, |w| is_marker(w)) {
             words.remove(0);
@@ -303,12 +306,13 @@ pub fn clean(raw: &str, ctx: &Ctx) -> Cleaned {
         let mut folded: Vec<String> = Vec::with_capacity(words.len());
         let mut k = 0;
         while k < words.len() {
-            let is_pair = |a: &str, b: &str| words[k] == a && k + 2 < words.len() + 0 && is_marker(&words[k + 1]) && words[k + 2] == b;
+            let is = |at: usize, word: &str| words.get(at).is_some_and(|x| x.eq_ignore_ascii_case(word));
+            let is_pair = |a: &str, b: &str| is(k, a) && words.get(k + 1).is_some_and(|x| is_marker(x)) && is(k + 2, b);
             if is_pair("no", "wait") || is_pair("wait", "no") {
                 folded.push(words[k].clone());
                 folded.push(words[k + 2].clone());
                 k += 3;
-            } else if words[k] == "sorry" && k + 3 < words.len() && is_marker(&words[k + 1]) && words[k + 2] == "i" && words[k + 3] == "mean" {
+            } else if is(k, "sorry") && words.get(k + 1).is_some_and(|x| is_marker(x)) && is(k + 2, "i") && is(k + 3, "mean") {
                 folded.extend(["sorry".to_string(), "i".to_string(), "mean".to_string()]);
                 k += 4;
             } else {
@@ -327,7 +331,7 @@ pub fn clean(raw: &str, ctx: &Ctx) -> Cleaned {
                     from -= 1;
                 }
                 // walk back over the clause being corrected, stopping at an earlier boundary
-                while from > 0 && !is_marker(&words[from - 1]) && words[from - 1] != "comma" {
+                while from > 0 && !is_marker(&words[from - 1]) && !words[from - 1].eq_ignore_ascii_case("comma") {
                     from -= 1;
                 }
                 let mut tail_from = i + p.len();
@@ -362,7 +366,7 @@ pub fn clean(raw: &str, ctx: &Ctx) -> Cleaned {
             continue;
         }
         let w = words[i].as_str();
-        if FILLERS.contains(&w) {
+        if FILLERS.contains(&w.to_lowercase().as_str()) {
             i += 1;
             continue;
         }
@@ -405,7 +409,9 @@ pub fn clean(raw: &str, ctx: &Ctx) -> Cleaned {
                     out.push(' ');
                 }
                 glue_next = false;
-                out.push_str(&finish_word(word, capitalise));
+                let continuing = out.is_empty() && !ctx.at_sentence_start && !ctx.single_line;
+                let word = if continuing { without_opening_capital(word) } else { word.clone() };
+                out.push_str(&finish_word(&word, capitalise));
                 capitalise = false;
             }
             Tok::Punct(p) => {
@@ -471,6 +477,23 @@ pub fn clean(raw: &str, ctx: &Ctx) -> Cleaned {
     Cleaned { text: out, scratch_previous: false }
 }
 
+/// Speech-to-text starts every recording with a capital. When the text continues a sentence, an ordinary word loses
+/// it; anything else ("John", "GitHub", "NASA") keeps its own.
+fn without_opening_capital(word: &str) -> String {
+    const ORDINARY: &[&str] = &[
+        "a", "an", "and", "also", "are", "as", "at", "be", "because", "but", "by", "can", "could", "for", "from", "he",
+        "if", "in", "is", "it", "it's", "its", "not", "of", "on", "or", "she", "should", "so", "that", "the", "then",
+        "these", "they", "this", "those", "to", "was", "we", "were", "when", "which", "while", "with", "would", "you",
+    ];
+    let mut letters = word.chars();
+    let title_case = letters.next().is_some_and(char::is_uppercase) && letters.all(|c| !c.is_uppercase());
+    if title_case && ORDINARY.contains(&word.to_lowercase().as_str()) {
+        word.to_lowercase()
+    } else {
+        word.to_string()
+    }
+}
+
 /// Capitalise (sentence start / pronoun "I") and expand "i'm"-style contractions.
 fn finish_word(word: &str, capitalise: bool) -> String {
     let mut w = word.to_string();
@@ -485,7 +508,7 @@ fn finish_word(word: &str, capitalise: bool) -> String {
         "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "january", "february", "april",
         "june", "july", "august", "september", "october", "november", "december",
     ];
-    let capitalise = capitalise || ALWAYS_CAPITAL.contains(&w.as_str());
+    let capitalise = capitalise || ALWAYS_CAPITAL.contains(&w.to_lowercase().as_str());
     if capitalise {
         let mut c = w.chars();
         if let Some(f) = c.next() {
@@ -522,6 +545,33 @@ mod tests {
         assert_eq!(t("hello comma this is a test full stop"), "Hello, this is a test.");
         // spoken AND recognised punctuation do not double up
         assert_eq!(t("hello comma, this is a test full stop."), "Hello, this is a test.");
+    }
+
+    #[test]
+    fn capitals_and_symbols_that_speech_to_text_wrote_are_kept() {
+        assert_eq!(t("John met NASA at GitHub in Paris."), "John met NASA at GitHub in Paris.");
+        assert_eq!(t("I use C++ and C# on my iPhone"), "I use C++ and C# on my iPhone");
+        assert_eq!(t("tag it #urgent and ask @asha"), "Tag it #urgent and ask @asha");
+        assert_eq!(clean("Thanks Priya", &line()).text, "Thanks Priya");
+    }
+
+    #[test]
+    fn spoken_commands_work_whatever_the_capitals() {
+        assert!(clean("Scratch That.", &doc()).scratch_previous);
+        assert_eq!(t("Dear Sam Comma New Line thanks Full Stop"), "Dear Sam,\nThanks.");
+        assert_eq!(t("Um, Meet at Five P M"), "Meet at 5 pm");
+        assert_eq!(t("Meet Bob, No, Wait, Meet Alice"), "Meet Alice");
+        assert_eq!(t("see you monday"), "See you Monday");
+    }
+
+    #[test]
+    fn a_continuing_sentence_loses_only_an_ordinary_opening_capital() {
+        let mid = Ctx { at_sentence_start: false, single_line: false, dictionary: vec![] };
+        assert_eq!(clean("And then we left", &mid).text, "and then we left");
+        assert_eq!(clean("John then left", &mid).text, "John then left");
+        assert_eq!(clean("NASA agreed", &mid).text, "NASA agreed");
+        assert_eq!(clean("It's late", &mid).text, "it's late");
+        assert_eq!(clean("The end", &line()).text, "The end", "a chat or search box keeps what was said");
     }
 
     #[test]

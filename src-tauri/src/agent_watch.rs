@@ -66,6 +66,56 @@ static LAST_ACTIVITY: Mutex<Option<Instant>> = Mutex::new(None);
 /// keep-awake lease for as long as the watch is in flight.
 static ACTIVE_WATCHES: Mutex<Vec<(String, Option<KeepAwakeLease>)>> = Mutex::new(Vec::new());
 
+/// Agents the owner asked NEXUS to watch by voice: (watch id, canonical agent name, quiet-until ms once it has finished).
+/// While one is listed the background "has finished" announcer stays quiet for that agent, because the watch says its own
+/// line; the entry outlives the finish by `VOICE_WATCH_GRACE_MS` so the two never both speak.
+static VOICE_WATCHED: Mutex<Vec<(String, String, Option<u64>)>> = Mutex::new(Vec::new());
+const VOICE_WATCH_GRACE_MS: u64 = 45_000;
+
+/// Pure: is an entry still muting the background announcer at `now`?
+pub fn voice_watch_mutes(until: Option<u64>, now: u64) -> bool {
+    until.map_or(true, |t| now < t)
+}
+
+/// Is a watch the owner asked for (by voice) running, or just finished, for this agent?
+pub fn is_voice_watched(agent_name: &str) -> bool {
+    let now = crate::agent_hooks::now_ms();
+    VOICE_WATCHED.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|(_, a, until)| a == agent_name && voice_watch_mutes(*until, now))
+}
+
+fn canonical_agent_name(target: &str) -> String {
+    let lower = target.trim().to_lowercase();
+    crate::agent_hooks::Agent::from_name(&lower).map(|a| a.name().to_string()).unwrap_or(lower)
+}
+
+/// Whether NEXUS can tell when the agent the owner named stops.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WatchHook {
+    /// Hooked up: the watch starts.
+    Ready(String),
+    /// A known agent without its hook installed yet.
+    NotInstalled { label: String, name: String },
+    /// A known agent that has no hook at all.
+    NoHook(String),
+    /// Not one of the agents NEXUS can follow.
+    Unknown,
+}
+
+/// What NEXUS says back to "watch / keep the laptop awake until <agent> finishes". It only promises what it will do.
+pub fn watch_reply(state: &WatchHook, spoken_list: &str) -> String {
+    match state {
+        WatchHook::Ready(label) => format!("Understood, sir. I'll keep the laptop awake and tell you when {label} finishes."),
+        WatchHook::NotInstalled { label, name } => format!("I can't tell when {label} stops without its hook, sir. Say hook up {name} first, then ask me again."),
+        WatchHook::NoHook(label) => format!("{label} has no hook, sir, so I can't tell when it stops."),
+        WatchHook::Unknown => format!("I can only tell when {spoken_list} stops, sir. Say which one, for example keep the laptop awake until Claude finishes."),
+    }
+}
+
+/// What the watch says when its agent ends.
+pub fn finish_line(label: &str, ok: bool) -> String {
+    if ok { format!("{label} has finished, sir.") } else { format!("{label} stopped with an error, sir.") }
+}
+
 /// The six tools covered out of the box by `coding-agent-adapters`. Kept
 /// here only as a UI fallback if the sidecar can't be reached yet (e.g.
 /// Settings opened before any watch has ever started it) — the sidecar's
@@ -458,6 +508,12 @@ async fn poll_watch_until_done<R: tauri::Runtime>(app: tauri::AppHandle<R>, id: 
         let _=app.emit("agent_watch:progress",&json);
     }
     ACTIVE_WATCHES.lock().unwrap().retain(|(wid,_)|wid!=&id);
+    // Keep muting the background announcer for a short grace, then forget the watch.
+    let until=crate::agent_hooks::now_ms()+VOICE_WATCH_GRACE_MS;
+    let mut g=VOICE_WATCHED.lock().unwrap_or_else(|e| e.into_inner());
+    let now=crate::agent_hooks::now_ms();
+    for e in g.iter_mut() { if e.0==id {e.2=Some(until);} }
+    g.retain(|(_,_,u)| voice_watch_mutes(*u,now));
 }
 
 /// Watch any desktop agent, IDE (Antigravity, Cursor, Trae, VS Code), or running terminal task.
@@ -471,6 +527,7 @@ pub async fn start_desktop_or_ide_watch<R: tauri::Runtime>(
 
     let lease = crate::keep_awake::acquire_pinned(crate::keep_awake::MAX_WATCH_HOLD);
     ACTIVE_WATCHES.lock().unwrap().push((id.clone(), lease));
+    VOICE_WATCHED.lock().unwrap_or_else(|e| e.into_inner()).push((id.clone(), canonical_agent_name(&target_name), None));
 
     let watch_id = id.clone();
     let poll_app = app.clone();
@@ -497,7 +554,10 @@ async fn poll_desktop_task_quiescence<R: tauri::Runtime>(app: tauri::AppHandle<R
             let status=if phase==crate::agent_lifecycle::Phase::Complete {"done"} else {"error"};
             let payload=serde_json::json!({"id":id,"type":target_name,"status":status});
             if status=="done" {let _=app.emit("agent_watch:done",&payload);} else {let _=app.emit("agent_watch:error",&payload);}
-            // The shared lifecycle publishes the completion; filesystem silence cannot publish another one.
+            // The owner asked to be told: say it here (the background announcer stays quiet for this agent), once.
+            // Only a real hook completion gets here; filesystem silence cannot.
+            let label=crate::agent_hooks::Agent::from_name(&canonical_agent_name(&target_name)).map(|a|a.label().to_string()).unwrap_or_else(||target_name.clone());
+            crate::proactive_policy::submit(&app,format!("agent_watch_done_{id}"),finish_line(&label,status=="done"),AlertUrgency::High);
             break;
         }
     }
@@ -565,6 +625,29 @@ pub async fn agent_watch_list_watches() -> Result<serde_json::Value, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn watch_replies_only_promise_what_will_happen() {
+        let ok = watch_reply(&WatchHook::Ready("Claude Code".into()), "Claude Code and Codex");
+        assert!(ok.contains("keep the laptop awake") && ok.contains("Claude Code finishes"), "{ok}");
+        let hook = watch_reply(&WatchHook::NotInstalled { label: "Codex".into(), name: "codex".into() }, "");
+        assert!(hook.contains("hook up codex") && !hook.contains("awake"), "no promise without a hook: {hook}");
+        assert!(watch_reply(&WatchHook::NoHook("Cursor".into()), "").contains("no hook"));
+        assert!(watch_reply(&WatchHook::Unknown, "Claude Code and Codex").contains("Claude Code and Codex"));
+    }
+
+    #[test]
+    fn a_finished_voice_watch_keeps_the_background_line_quiet_for_a_while_then_stops() {
+        assert!(voice_watch_mutes(None, 1_000), "a running watch mutes");
+        assert!(voice_watch_mutes(Some(2_000), 1_999), "still inside the grace after the finish");
+        assert!(!voice_watch_mutes(Some(2_000), 2_000), "after the grace the background line may speak again");
+    }
+
+    #[test]
+    fn the_finish_line_names_the_agent_and_the_outcome() {
+        assert_eq!(finish_line("Claude Code", true), "Claude Code has finished, sir.");
+        assert_eq!(finish_line("Codex", false), "Codex stopped with an error, sir.");
+    }
+
     use super::*;
 
     #[test]

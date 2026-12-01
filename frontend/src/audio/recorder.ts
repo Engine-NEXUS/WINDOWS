@@ -1103,7 +1103,7 @@ export async function processTranscript(
     return;
   }
 
-  // 4. Orchestrator-routed intent (MCP, GitHub, Analyse, Ghostwriter, Screen, or general query).
+  // 4. Orchestrator-routed intent (MCP, GitHub, Analyse, Screen, or general query).
   try {
     const isLongFinal = isLong || isLongRunningSubsystemIntent(intent);
     console.log("[NEXUS] processTranscript: intent=", intent.action, "isLongRunning=", isLongFinal, "transcript=", corrected);
@@ -1417,7 +1417,7 @@ export async function finishCapture(): Promise<void> {
     return;
   }
 
-  // 4. Orchestrator-routed intent (MCP, GitHub, Analyse, Ghostwriter, Screen, or general query).
+  // 4. Orchestrator-routed intent (MCP, GitHub, Analyse, Screen, or general query).
   //    The orchestrator (Rust) owns the full lifecycle:
   //      - Parses intent (deterministic, <1ms)
   //      - Routes to the correct subsystem (LocalCommand, WorkerBackend, Architect, GitHub, Mcp)
@@ -1773,7 +1773,7 @@ async function _finishCaptureFromVadInner(
     return;
   }
 
-  // 4. Orchestrator-routed intent (MCP, GitHub, Analyse, Ghostwriter, Screen, or general query).
+  // 4. Orchestrator-routed intent (MCP, GitHub, Analyse, Screen, or general query).
   try {
     // isLong was already determined above (before intent parsing).
     // If it's long-running, we already gave the instant ack and handled

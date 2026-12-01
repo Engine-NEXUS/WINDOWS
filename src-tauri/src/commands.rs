@@ -1632,6 +1632,12 @@ pub fn test_wake_orb<R: Runtime>(app: tauri::AppHandle<R>) -> Result<(), String>
     Ok(())
 }
 
+/// IPC: Report whether this build and machine have owner-laptop-only capabilities.
+#[tauri::command]
+pub fn get_laptop_capabilities() -> crate::laptop_gate::LaptopCapabilities {
+    crate::laptop_gate::capabilities()
+}
+
 /// Serialized settings returned by `get_settings` and accepted by `save_settings`.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1699,6 +1705,10 @@ pub struct NexusSettings {
     /// Default: "top".
     #[serde(default = "default_orb_position")]
     pub orb_position: String,
+    /// The wake orb slides sideways out of the way when the mouse comes near it, and back when the mouse leaves.
+    /// Default: on (the orb never sits on top of the browser tabs you are reaching for).
+    #[serde(default = "default_true")]
+    pub orb_dodge: bool,
     /// Orb background capsule style: "classic" or "pebble".
     /// Default: "classic".
     #[serde(default = "default_orb_capsule_style")]
@@ -2045,6 +2055,10 @@ pub struct NexusSettings {
     /// a split screen (agent_watching.rs). A permission request is never left out.
     #[serde(default = "default_true")]
     pub agent_island_hide_watched: bool,
+    /// What an agent finishing (or asking for input) shows: "quiet" (default: NEXUS says it, no card on the right) or
+    /// "all" (also the card). The island and its Allow / Deny card are not affected.
+    #[serde(default = "default_agent_notices")]
+    pub agent_notices: String,
     /// Size of the island, 0.75 to 1.5 (1.0 is the default). Clamped wherever it is read.
     #[serde(default = "default_agent_island_scale")]
     pub agent_island_scale: f64,
@@ -2136,6 +2150,9 @@ pub struct NexusSettings {
     /// Default: true. When false, falls back to the legacy v4 wake-word barge path.
     #[serde(default = "default_true")]
     pub barge_in_no_wake: bool,
+    /// Wake/hold/cancel NEXUS with the laptop's dedicated Copilot button (owner laptop only).
+    #[serde(default = "default_true")]
+    pub copilot_wake_enabled: bool,
     /// Extra unknown settings preserved across saves so frontend/plugins never get wiped.
     #[serde(flatten)]
     pub extra: std::collections::HashMap<String, serde_json::Value>,
@@ -2163,6 +2180,10 @@ fn default_follow_up_window_secs() -> u32 {
 
 fn default_watch_power() -> String {
     "off".to_string()
+}
+
+fn default_agent_notices() -> String {
+    "quiet".to_string()
 }
 
 fn default_battery_guard_percent() -> u32 {
@@ -2421,6 +2442,7 @@ impl Default for NexusSettings {
             orb_size: 200,
             orb_color: default_orb_color(),
             orb_position: default_orb_position(),
+            orb_dodge: true,
             orb_capsule_style: default_orb_capsule_style(),
             orb_wakeup_mode: default_orb_wakeup_mode(),
             orb_interior_genesis: default_orb_interior_genesis(),
@@ -2510,6 +2532,7 @@ impl Default for NexusSettings {
             agent_monitor_welcome_after_min: default_agent_monitor_welcome_after_min(),
             agent_auto_hook: default_memcore(),
             agent_island_hide_watched: true,
+            agent_notices: default_agent_notices(),
             agent_island_scale: default_agent_island_scale(),
             wake_sound: true,
             wake_sound_style: default_wake_sound_style(),
@@ -2539,6 +2562,7 @@ impl Default for NexusSettings {
             continuation_window_secs: default_continuation_window_secs(),
             follow_up_window_secs: DEFAULT_FOLLOW_UP_WINDOW_SECS,
             barge_in_no_wake: true,
+            copilot_wake_enabled: true,
             extra: std::collections::HashMap::new(),
         }
     }
@@ -2736,6 +2760,8 @@ fn save_settings_with_voice_intent<R: Runtime>(
     crate::wakeword_oww::apply_wake_sensitivity(&settings.wake_sensitivity);
     crate::wakeword_oww::apply_wake_dsp(&settings.wake_dsp_profile);
     crate::wakeword_oww::BARGE_IN_NO_WAKE.store(settings.barge_in_no_wake, std::sync::atomic::Ordering::Relaxed);
+    #[cfg(not(target_os = "linux"))]
+    crate::hotkey::set_copilot_wake_enabled(settings.copilot_wake_enabled);
 
     // Also save server config separately — but NEVER overwrite an existing
     // identity (user_id / device_id) with empty values. This prevents
@@ -3121,28 +3147,29 @@ pub fn read_verify_wake<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
 }
 
 /// Read the vadSilero flag from settings.json (non-IPC helper for wakeword_oww.rs).
-/// Neural (Silero v4) voice gate for the STT capture loop. Defaults to FALSE — the RMS gate is
-/// the proven path; flip to true only after the evaluation in docs/research/jarvis-landscape/07.
+/// Neural (Silero v4) voice gate for the STT capture loop. Defaults to TRUE (RMS gate remains
+/// automatic fallback if the model is missing or errors; set `"vadSilero": false` to disable).
 pub fn read_vad_silero<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
-    let Ok(dir) = app.path().app_data_dir() else { return false; };
-    let Ok(content) = std::fs::read_to_string(dir.join("settings.json")) else { return false; };
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else { return false; };
+    let Ok(dir) = app.path().app_data_dir() else { return true; };
+    let Ok(content) = std::fs::read_to_string(dir.join("settings.json")) else { return true; };
+    let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else { return true; };
     json.get("vadSilero")
         .or_else(|| json.get("vad_silero"))
         .and_then(|v| v.as_bool())
-        .unwrap_or(false)
+        .unwrap_or(true)
 }
 
 /// Read the smartTurn flag from settings.json (non-IPC helper for wakeword_oww.rs).
-/// Smart Turn v3.2 end-of-turn model for the STT capture loop. Defaults to FALSE (unproven).
+/// Smart Turn v3.2 end-of-turn model for the STT capture loop. Defaults to TRUE (silence rule
+/// remains automatic fallback if the model is missing or errors; set `"smartTurn": false` to disable).
 pub fn read_smart_turn<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
-    let Ok(dir) = app.path().app_data_dir() else { return false; };
-    let Ok(content) = std::fs::read_to_string(dir.join("settings.json")) else { return false; };
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else { return false; };
+    let Ok(dir) = app.path().app_data_dir() else { return true; };
+    let Ok(content) = std::fs::read_to_string(dir.join("settings.json")) else { return true; };
+    let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else { return true; };
     json.get("smartTurn")
         .or_else(|| json.get("smart_turn"))
         .and_then(|v| v.as_bool())
-        .unwrap_or(false)
+        .unwrap_or(true)
 }
 
 /// Read the streamAnswers flag (docs/features/195 C1): speak a chat answer clause by clause while the model is
@@ -4616,7 +4643,7 @@ mod nexus_settings_tests {
     #[test]
     fn agent_monitor_settings_default_and_round_trip() {
         let mut raw = serde_json::to_value(NexusSettings::default()).unwrap();
-        for k in ["agentMonitor", "agentMonitorHover", "agentMonitorDisplay", "agentMonitorWelcomeAfterMin", "agentAutoHook", "agentIslandHideWatched", "agentIslandScale"] {
+        for k in ["agentMonitor", "agentMonitorHover", "agentMonitorDisplay", "agentMonitorWelcomeAfterMin", "agentAutoHook", "agentIslandHideWatched", "agentIslandScale", "agentNotices"] {
             raw.as_object_mut().unwrap().remove(k);
         }
         let parsed: NexusSettings = serde_json::from_value(raw).expect("deserialization should succeed");
@@ -4823,5 +4850,20 @@ mod pending_event_detail_tests {
         let mut p: Option<PendingSidebar> = None;
         attach_backdrop(&mut p, Some("data:image/png;base64,x".into()));
         assert!(p.is_none());
+    }
+}
+
+#[cfg(test)]
+mod flows_default_tests {
+    /// A new settings file, a file without the key, the run-time read and the Command Hub must all say "off".
+    #[test]
+    fn live_flows_are_off_until_the_owner_switches_them_on() {
+        assert!(!super::NexusSettings::default().flows_live);
+        assert!(include_str!("flows/live.rs").contains(r#"flag(app, "flowsLive", false)"#));
+        let hub = include_str!("../../frontend/src/settings-sidebar/hub/featureRegistry.ts");
+        let row = hub.lines().find(|l| l.contains(r#"key: "flowsLive""#)).expect("the Features row");
+        assert!(row.contains("def: false"), "{row}");
+        let src = include_str!("commands.rs");
+        assert!(src.contains("    #[serde(default)]\n    pub flows_live: bool,") || src.contains("    #[serde(default)]\r\n    pub flows_live: bool,"), "a missing key reads as off");
     }
 }

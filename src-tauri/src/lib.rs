@@ -66,6 +66,7 @@ pub(crate) mod reverse_engineer;
 pub(crate) mod tts_kokoro;
 #[cfg(not(target_os = "linux"))]
 mod hotkey;
+mod typing;
 // wakeword-oww (default): openWakeWord via tract-onnx (pure Rust, no C++ deps)
 #[cfg(feature = "wakeword-oww")]
 mod wakeword_oww;
@@ -101,6 +102,8 @@ mod nlu_local;
 mod admin_config;
 mod admin_privilege;
 mod admin_ceremony;
+pub(crate) mod laptop_gate;
+pub(crate) mod ram_probe;
 mod device_activity;
 mod activity_sites;
 #[cfg(feature = "admin-brain")]
@@ -160,7 +163,6 @@ pub(crate) mod auth_vault;
 pub(crate) mod identity_state;
 pub(crate) mod worker_auth;
 pub(crate) mod boot;
-pub(crate) mod ghostwriter;
 pub(crate) mod app_dirs;
 
 #[cfg(target_os = "macos")]
@@ -240,6 +242,8 @@ pub(crate) mod coder;
 pub(crate) mod dictation;
 pub(crate) mod dictation_text;
 pub(crate) mod hand;
+// Offline Hand Mode replay and metrics (dev tool `hand_replay`; replays a handTrace recording through the real engine).
+pub mod hand_eval;
 pub(crate) mod mode_intent;
 // ── Phase B–D modules (recovered after a stale lib.rs rewrite) ──────────
 mod agent_specs;
@@ -623,6 +627,8 @@ pub fn run() {
         if let Some(dir) = audit_dir.clone() {
             volume::init(dir.clone());
             focus_throttle::recover_on_start(&dir);
+            // A crashed run may have died mid-drag with the left mouse button down: let go once.
+            hand::recover_held_button_at_startup(&dir);
             device_activity::start(&dir);
             crate::api_keys::scrub_settings_file(&dir);
             // One-time memory cleanup (junk episodes/turns/poisoned brief; originals backed up).
@@ -855,6 +861,8 @@ pub fn run() {
                             // The renderer was frozen: do not call its stale heartbeat a blackout.
                             stage::note_resume();
                             agent_attention::note_sleep(agent_hooks::now_ms());
+                            // The camera stream does not survive sleep: Hand Mode ends instead of sitting armed and dead.
+                            hand::stop_on_resume(&app_for_resume);
                             // Speech that was in flight when the machine went to sleep must not play hours later.
                             orchestrator::request_barge_in("resume-from-sleep");
                             memcore::briefing::on_resume(app_for_resume.clone(), gap.as_secs());
@@ -1336,6 +1344,7 @@ pub fn run() {
             stage::stage_heartbeat,
             stage::stage_take_pending_transcript,
             stage::stage_set_hitboxes,
+            stage::stage_cursor_pos,
             stage::stage_hide_kill,
             ghost::ghost_enter,
             ghost::ghost_exit,
@@ -1388,8 +1397,12 @@ pub fn run() {
             hand::hand_stop,
             hand::hand_status,
             orchestrator::dictation_active,
+            typing::typing_kept_copy,
+            typing::typing_kept_type,
+            typing::typing_kept_dismiss,
             commands::set_orb_capsule_style,
             commands::test_wake_orb,
+            commands::get_laptop_capabilities,
             commands::preview_wake_sound,
             commands::get_settings,
             commands::voice_lock_enabled,
@@ -1577,6 +1590,8 @@ pub fn run() {
             // A real exit must never leave the system volume at the TTS level, nor the
             // screen/system forced awake.
             tauri::RunEvent::Exit => {
+                // A drag held while NEXUS quits must not leave the left button down.
+                hand::release_for_exit();
                 volume::force_restore_volume();
                 keep_awake::force_clear();
                 focus_throttle::restore_now();

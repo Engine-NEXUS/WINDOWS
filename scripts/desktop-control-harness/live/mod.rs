@@ -5,6 +5,9 @@ pub mod commands {
         pub fn type_text(_: &str) -> Result<(), String> {
             Err("boundary".into())
         }
+        pub fn paste_text(_: &str) -> Result<(), String> {
+            Err("boundary".into())
+        }
         pub fn press_key(_: &str) -> Result<(), String> {
             Err("boundary".into())
         }

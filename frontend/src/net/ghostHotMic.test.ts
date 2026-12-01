@@ -104,7 +104,7 @@ describe("endGhostTurn", () => {
     useAssistant.setState({ ghostActive: false, state: "speaking", visible: true });
   });
 
-  it("outside ghost mode it is exactly reset() with no IPC", async () => {
+  it("outside ghost mode it is exactly reset(): no relisten, no IPC", async () => {
     await endGhostTurn();
     expect(invokeMock).not.toHaveBeenCalled();
     expect(triggerFollowupListenMock).not.toHaveBeenCalled();

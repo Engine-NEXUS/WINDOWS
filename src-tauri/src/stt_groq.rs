@@ -331,7 +331,7 @@ async fn transcribe_plain(
         .trim()
         .to_string();
 
-    tracing::info!("stt-groq: transcript '{}' in {}ms", text, elapsed.as_millis());
+    tracing::info!("stt-groq: transcript '{}' in {}ms", crate::stt::loggable(&text), elapsed.as_millis());
 
     Ok(text)
 }
@@ -395,7 +395,7 @@ pub async fn transcribe_bytes_with_groq(
         .trim()
         .to_string();
 
-    tracing::info!("stt-groq: transcript '{}' in {}ms", text, elapsed.as_millis());
+    tracing::info!("stt-groq: transcript '{}' in {}ms", crate::stt::loggable(&text), elapsed.as_millis());
 
     Ok(text)
 }

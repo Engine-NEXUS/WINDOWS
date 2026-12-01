@@ -35,6 +35,9 @@ interface AssistantStore {
    *  steady "waiting" glow instead of a frozen loop or a dead orb. */
   awaitingInput: boolean;
   setAwaitingInput: (v: boolean) => void;
+  /** A talk key is held down, or hands-free typing is listening. */
+  keyHeld: boolean;
+  setKeyHeld: (v: boolean) => void;
   /** True while a ghost cursor session is live (mic hot, waves on). */
   ghostActive: boolean;
   setGhostActive: (v: boolean) => void;
@@ -87,6 +90,9 @@ interface AssistantStore {
   /** Orb fixed position: "top" or "bottom". Default: "top". */
   orbPosition: "top" | "bottom";
   setOrbPosition: (pos: "top" | "bottom") => void;
+  /** The orb slides aside when the mouse comes near it. Default: on. */
+  orbDodge: boolean;
+  setOrbDodge: (on: boolean) => void;
   /** Orb background capsule style: "classic" or "pebble". Default: "classic". */
   orbCapsuleStyle: "classic" | "pebble";
   setOrbCapsuleStyle: (style: "classic" | "pebble") => void;
@@ -232,6 +238,8 @@ export const useAssistant = create<AssistantStore>((set) => ({
   setSpeakSeq: (n) => set({ speakSeq: n }),
   setTtsActive: (v) => set({ ttsActive: v }),
   setAwaitingInput: (v) => set({ awaitingInput: v }),
+  keyHeld: false,
+  setKeyHeld: (v) => set({ keyHeld: v }),
   setGhostActive: (v) => set((st) => {
       console.log(`[ORB] setGhostActive(${v}) from:${st.ghostActive} visible:${st.visible} state:${st.state}`);
       return { ghostActive: v, visible: v ? true : st.visible };
@@ -248,6 +256,7 @@ export const useAssistant = create<AssistantStore>((set) => ({
       micLevel: 0,
       ttsActive: false,
       awaitingInput: false,
+      keyHeld: false,
       visible: st.ghostActive ? true : st.visible,
     }));
   },
@@ -265,6 +274,11 @@ export const useAssistant = create<AssistantStore>((set) => ({
   setOrbPosition: (p) => {
     try { localStorage.setItem("nexus:orb_position", p); } catch (_) {}
     set({ orbPosition: p });
+  },
+  orbDodge: typeof localStorage !== "undefined" ? localStorage.getItem("nexus:orb_dodge") !== "0" : true,
+  setOrbDodge: (on) => {
+    try { localStorage.setItem("nexus:orb_dodge", on ? "1" : "0"); } catch (_) {}
+    set({ orbDodge: on });
   },
   orbCapsuleStyle: typeof localStorage !== "undefined" ? ((localStorage.getItem("nexus:orb_capsule_style") as "classic" | "pebble") || "pebble") : "pebble",
   setOrbCapsuleStyle: (s) => {

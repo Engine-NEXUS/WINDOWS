@@ -561,9 +561,10 @@
   border: none !important;
   z-index: 10000;
   opacity: 0;
+  /* The card moves with the wake orb (steps aside with it, leaves with it): the same curve as the orb's own slide. */
   transition:
-    opacity 220ms ease,
-    transform 220ms ease;
+    opacity 320ms ease,
+    transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: opacity, transform;
 }
 
@@ -788,4 +789,76 @@
 .caption-line ::selection, .caption-line::selection {
   background: transparent;
   color: inherit;
+}
+
+/* Dictated words that could not be typed (NotTypedCard). The one card on the stage that takes the mouse. */
+.not-typed-card {
+  position: fixed;
+  left: 50%;
+  bottom: 96px;
+  transform: translateX(-50%);
+  width: 420px;
+  pointer-events: auto;
+  background: var(--stage-card-black);
+  border: 1px solid var(--stage-border-strong);
+  border-radius: 18px;
+  padding: 14px 20px 16px;
+  box-shadow: var(--stage-shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-family: var(--nx-font);
+  text-align: left;
+  z-index: 9000;
+}
+
+.not-typed-head,
+.not-typed-note {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--stage-text-muted);
+}
+
+.not-typed-head {
+  color: var(--stage-attention);
+}
+
+.not-typed-text {
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--stage-text-white);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 6.8em;
+  overflow-y: auto;
+}
+
+.not-typed-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.not-typed-actions button {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--stage-text-white);
+  background: var(--stage-surface);
+  border: 1px solid var(--stage-border-strong);
+  border-radius: 10px;
+  padding: 6px 14px;
+  cursor: pointer;
+}
+
+.not-typed-actions button:hover {
+  background: var(--stage-white-16);
+}
+
+@media (forced-colors: active) {
+  .not-typed-card,
+  .not-typed-actions button {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
 }

@@ -328,9 +328,22 @@ pub fn finish_worth_telling(turn_ms: Option<u64>, since_told_ms: Option<u64>) ->
     turn_ms.map_or(true, |t| t >= MIN_TASK_MS) && since_told_ms.map_or(true, |s| s >= TELL_COOLDOWN_MS)
 }
 
-/// Pure: whether a finish is spoken to a user who is at the PC: not when they are looking at that agent right now.
-pub fn finish_is_spoken(user_is_watching_that_agent: bool) -> bool {
-    !user_is_watching_that_agent
+/// Pure: whether a finish is spoken here to a user who is at the PC: not when they are looking at that agent right now,
+/// and not when they asked NEXUS to watch it (that watch says its own line, so nothing is said twice).
+pub fn finish_is_spoken(user_is_watching_that_agent: bool, voice_watch_active: bool) -> bool {
+    !user_is_watching_that_agent && !voice_watch_active
+}
+
+/// Pure: does an agent notice also show a card on the right? Only for "all". The default "quiet" says the line (see
+/// `finish_is_spoken`) and shows no card; the island and its Allow / Deny card are separate and unaffected.
+pub fn cards_wanted(setting: Option<&str>) -> bool {
+    setting == Some("all")
+}
+
+/// Reads `agentNotices` from settings.json (missing, unreadable or unknown = quiet).
+pub fn cards_enabled(dir: &std::path::Path) -> bool {
+    let json = std::fs::read_to_string(dir.join("settings.json")).ok().and_then(|c| serde_json::from_str::<serde_json::Value>(&c).ok());
+    cards_wanted(json.as_ref().and_then(|j| j.get("agentNotices")).and_then(|v| v.as_str()))
 }
 
 /// Pure: whether an agent alert toast should be published (only when user is present, so the away summary is not duplicated).
@@ -389,7 +402,9 @@ pub fn start<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
                 if let Some(agent) = ALL_AGENTS.iter().find(|a| a.name() == o.name) {
                     toasted.insert(agent.name(), since);
                     let cwd = agent_hooks::last_cwd(*agent);
-                    crate::notify_hub::publish_agent(&app, agent.name(), agent.label(), cwd.as_deref(), true, since);
+                    if cards_enabled(&dir) {
+                        crate::notify_hub::publish_agent(&app, agent.name(), agent.label(), cwd.as_deref(), true, since);
+                    }
                 }
             }
             // a finish while nobody is here is remembered even when no plan is watching (a plan's own, richer line
@@ -421,9 +436,12 @@ pub fn start<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
                             remember(&dir, a.label(), &format!("{} has finished", a.label()));
                         } else if should_publish_toast(away) {
                             let cwd = agent_hooks::last_cwd(*a);
-                            crate::notify_hub::publish_agent(&app, a.name(), a.label(), cwd.as_deref(), false, stop);
-                            // You are at the PC: say it plainly, unless you are looking at that agent right now.
-                            if finish_is_spoken(crate::agent_monitor::is_watched_agent(a.name())) {
+                            if cards_enabled(&dir) {
+                                crate::notify_hub::publish_agent(&app, a.name(), a.label(), cwd.as_deref(), false, stop);
+                            }
+                            // You are at the PC: say it plainly, unless you are looking at that agent right now or a watch
+                            // you asked for will say it.
+                            if finish_is_spoken(crate::agent_monitor::is_watched_agent(a.name()), crate::agent_watch::is_voice_watched(a.name())) {
                                 crate::proactive_policy::submit(
                                     &app,
                                     format!("agent_done_{}_{}", a.name(), stop),
@@ -538,8 +556,27 @@ mod tests {
         assert_eq!(summary(&log, 120, Form::WhileAway).as_deref(), Some("While you were away, sir: Claude Code has finished."));
         assert_eq!(summary(&[], 120, Form::Plain), None);
         assert_eq!(finished_line("Claude Code"), "Claude Code has finished, sir.");
-        assert!(finish_is_spoken(false), "you are at the PC and not looking at it: say it");
-        assert!(!finish_is_spoken(true), "you are looking at that agent: stay quiet");
+        assert!(finish_is_spoken(false, false), "you are at the PC and not looking at it: say it");
+        assert!(!finish_is_spoken(true, false), "you are looking at that agent: stay quiet");
+        assert!(!finish_is_spoken(false, true), "a watch you asked for says it: the background line stays quiet");
+    }
+
+    #[test]
+    fn cards_only_in_all_mode() {
+        assert!(!cards_wanted(None), "missing setting = quiet");
+        assert!(!cards_wanted(Some("quiet")));
+        assert!(!cards_wanted(Some("spoken")), "unknown values are quiet");
+        assert!(cards_wanted(Some("all")));
+        let dir = std::env::temp_dir().join(format!("nexus-notices-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!cards_enabled(&dir), "no settings file = quiet");
+        std::fs::write(dir.join("settings.json"), r#"{"agentNotices":"all"}"#).unwrap();
+        assert!(cards_enabled(&dir));
+        std::fs::write(dir.join("settings.json"), r#"{"agentNotices":"quiet"}"#).unwrap();
+        assert!(!cards_enabled(&dir));
+        std::fs::write(dir.join("settings.json"), "not json").unwrap();
+        assert!(!cards_enabled(&dir), "unreadable settings = quiet");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

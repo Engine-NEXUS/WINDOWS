@@ -89,6 +89,9 @@ pub fn is_admin() -> bool {
 
     #[cfg(feature = "admin-brain")]
     {
+        if cfg!(feature = "owner-laptop") && !crate::laptop_gate::is_owner_laptop() {
+            return false;
+        }
         let config = ADMIN_CONFIG.get_or_init(|| {
             let cfg = load_admin_config();
             if let Some(ref c) = cfg {

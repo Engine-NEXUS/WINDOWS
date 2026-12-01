@@ -165,6 +165,21 @@ pub fn is_local_loaded() -> bool {
 /// When the local engine last synthesized (drives the idle unload).
 static LOCAL_LAST_USED: Mutex<Option<Instant>> = Mutex::new(None);
 
+/// A local line is starting: the engine is busy, whether or not it is loaded yet.
+pub fn mark_local_used() {
+    if let Ok(mut t) = LOCAL_LAST_USED.lock() {
+        *t = Some(Instant::now());
+    }
+}
+
+/// The engine was freed: forget the recovery clock too.
+pub fn mark_local_freed() {
+    mark_local_unloaded();
+    if let Ok(mut recovered) = NETWORK_RECOVERED_AT.lock() {
+        *recovered = None;
+    }
+}
+
 /// Mark Kokoro as loaded / just used (called on every local synthesis).
 pub fn mark_local_loaded() {
     LOCAL_LOADED.store(true, Ordering::Relaxed);
@@ -285,12 +300,17 @@ pub fn start_network_monitor(app: tauri::AppHandle) {
                 // We need to run this on the tokio runtime.
                 let handle = tauri::async_runtime::handle();
                 let _ = handle.spawn(async {
-                    crate::tts::unload_local_global().await;
+                    // decided again while the engine is held; said only once it has happened
+                    if crate::tts::unload_local_if_due().await {
+                        tracing::info!("[tts_net] Kokoro unloaded — ~260-370 MB RAM freed");
+                        crate::ram_probe::log_now("kokoro_unloaded");
+                    }
                 });
-                mark_local_unloaded();
-                let mut recovered = NETWORK_RECOVERED_AT.lock().unwrap();
-                *recovered = None;
-                tracing::info!("[tts_net] Kokoro unloaded — network stable, ~260-370 MB RAM freed");
+            }
+
+            // The offline command model is only needed while offline; drop it after 5 idle minutes.
+            if crate::nlu_local::unload_if_idle(Duration::from_secs(300)) {
+                crate::ram_probe::log_now("nlu_unloaded");
             }
 
             // Sleep cadence follows the flag: aggressive while down (fast

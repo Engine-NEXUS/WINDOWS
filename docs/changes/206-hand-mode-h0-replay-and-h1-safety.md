@@ -1,0 +1,25 @@
+# 206 — Hand Mode: replay and metrics (H0) and safety bugs (H1) (2026-11-28)
+
+Plan: `docs/features/204-hand-mode-production-plan.md`. Owner approved "H0 then H1". The scorecard is NOT changed: nothing here has live evidence yet, and scores rise only from evidence.
+
+## H0 — measurement without a camera
+* `src-tauri/src/hand_eval.rs` (public module, listed in `scripts/baselines/external-api.txt`) replays a landmark trace through the REAL pointer engine (`hand::engine::Engine`) with the trace's own timestamps and reports, per segment: clicks (left and right), drags, scroll notches, gestures, cursor jitter (px, only for "still" segments), cursor path, frame interval and rate, false clicks per minute with a 95% upper bound ("rule of three" for zero), and click accuracy (hits within 10 px, misses, extra clicks, error p50/p95/max) against a list of intended clicks.
+* Dev tool: `cargo run --release --example hand_replay -- <trace.jsonl> [--screen WxH] [--segments f.json] [--truth f.json] [--json out.json] [--unarmed] [--gestures] [--tol px]` (`dev_tools/hand_replay.rs`).
+* The live trace writer (`handTrace: true`, `hand_trace.jsonl`) now writes EVERY frame, including "no hand" (`lm: null`), plus the session time `t` and the capture epoch time `ts`; before, no-hand frames were dropped, so a replay could never see the gaps the engine saw. Segment marks (`{"t":..,"mark":"name"}`) or a segments file split a recording; segment kind (still, clicks, drags, scroll) is guessed from the name or given.
+* Golden traces: `tests/fixtures/hand/<name>.jsonl` + `<name>.expect.json` are replayed by `every_golden_trace_replays_to_its_expected_numbers`. One synthetic trace is committed (3 clicks and two still stretches; regenerate with `cargo test --lib hand_eval -- --ignored write_synthetic_golden`). Real recordings from the owner can be dropped in next to a hand-written expectation file.
+* Metric definitions: `docs/testing/hand-mode-metrics.md`.
+
+## H1 — safety and failure bugs (all pure rules, each with a test that fails when the rule is removed)
+1. **Camera lost.** The watchdog only printed a warning; the session stayed open with the wake word muted (`suppresses_voice`). Now `camera_gone`: no picture for 8 s after pictures had been arriving ends Hand Mode and says "I lost the camera"; no picture at all within 20 s of starting says "the camera sent no pictures". The hand window also reports when the camera track ends (`track.onended`, or the frame reader finishing).
+2. **Honest errors.** `error_line` maps the browser's error name: permission denied (tells where to turn camera access on), camera in use by another app, no camera, camera stopped, hand model did not load, else the generic line.
+3. **Exit.** `RunEvent::Exit` now calls `hand::release_for_exit()` first: it lets go of a held drag button and stops the output thread without touching any window (the window library panics if asked for window work that late, which is what the shutdown panic on 2026-11-27 was).
+4. **Crash recovery.** A marker file `hand_button_held.marker` is written when a drag presses the left button and removed on release; at the next start `recover_held_button_at_startup` lets go once if the marker is there.
+5. **Sleep.** After resume from sleep (`stop_on_resume`) Hand Mode ends with one line ("stopped when the laptop slept, ask again").
+6. **Password fields.** Before a click or drag press, UI Automation is asked (off the output thread, 120 ms deadline) whether the element under the target is a password field; if so the click is refused. An unknown answer (lookup failed or timed out) is allowed, because blocking every click whenever UI Automation hiccups would make the pointer unusable.
+7. **Warm-up.** The hand window ignores its "covered" judgement for the first 3 s after the first frame (`warmedUp`), so a slow exposure warm-up is not announced as a covered lens.
+
+## Verified
+Rust: 135 hand tests pass (10 hand_eval including the golden runner, 4 new H1 tests in `hand::tests`), 644 across hand, Focus Mode, parser, orchestrator, commands and ghost. Mutation check: inverting the password rule, disabling the camera-lost threshold, disabling held-button recovery and removing the permission line each fail a test. Frontend 1,345 pass (new: warm-up), tsc clean. Gates: repo hygiene, IPC contract (275 commands), turn-end, dead-code ratchet (139 known, none new). The replay tool was run end to end on the golden trace.
+
+## Not verified
+Not run live: the camera-lost stop with a real unplugged or covered-by-another-app camera, the sleep/resume stop, the password refusal in a real password box, exit during a drag, the marker recovery after a real crash, the real error names from WebView2 (the mapping assumes the standard browser names), and any number from a real hand (no real trace exists yet: `handTrace` was off). Remaining plan items: H2 (frame dropping and resource sampler), H3 (arming description and first-run help), H4 (the owner protocol and the ledger line). Known inference not yet profiled: frames are dropped while waiting for the round trip to Rust.

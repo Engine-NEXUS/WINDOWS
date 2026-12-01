@@ -44,7 +44,13 @@ test('personal is explicit, admin is opt-in, installed paths remain distinct', (
   assert.equal(p.id, 'com.nexus.assistant');
   assert.deepEqual(p.features, []);
   assert.deepEqual(options(['--profile', 'personal', '--admin-brain']).admin, true);
+  assert.deepEqual(options(['--profile', 'personal', '--owner-laptop']).ownerLaptop, true);
+  assert.deepEqual(configuration('/repo', options(['--profile', 'personal', '--owner-laptop']), 'win32', 'x64').features, ['owner-laptop']);
   assert.throws(() => options(['--admin-brain']), /personal/);
+  // the owner may add it to the local test build; it stays off unless asked for
+  assert.deepEqual(configuration('/repo', options(['--owner-laptop']), 'win32', 'x64').features, ['contributor', 'owner-laptop']);
+  assert.equal(options().ownerLaptop, false);
+  assert.deepEqual(configuration('/repo', options(), 'win32', 'x64').features, ['contributor']);
   assert.throws(() => options(['--profile', 'other']), /Profile/);
   assert.throws(() => options(['--build']), /not supported/);
   assert.throws(() => options(['--target', '--yes']), /Missing value/);
