@@ -1,0 +1,106 @@
+category	clear	choice
+caps	5/9	0/2
+correct	3/3	0/3
+date	4/11	0/1
+engine	10/10	0/0
+filler	1/2	2/2
+list	1/1	0/1
+literal	16/16	0/2
+mixed	4/4	0/0
+money	2/6	0/4
+number	5/11	1/3
+oneline	4/4	0/0
+phone	1/7	0/0
+punct	5/5	0/0
+symbol	1/3	2/7
+time	9/14	1/8
+unit	4/7	0/4
+web	5/11	0/0
+TOTAL	80/124	6/37
+
+FAILS (kind, category, input, expected, got)
+clear	time	meet at nine fifteen in the morning	Meet at 9:15 in the morning	Meet at nine fifteen in the morning
+clear	time	meet at 9 30 in the evening	Meet at 9:30 in the evening	Meet at 9 30 in the evening
+choice	time	meet at 9.30 tomorrow	Meet at 9:30 tomorrow	Meet at 9.30 tomorrow
+choice	time	the train leaves at 21 30	The train leaves at 21:30	The train leaves at 21 30
+choice	time	the train leaves at 21.30 hours	The train leaves at 21:30 hours	The train leaves at 21.30 hours
+choice	time	open from 9 to 5 pm	Open from 9:00 to 5:00 pm	Open from 9 to 5:00 pm
+clear	time	open 9am-5pm daily	Open 9:00 am-5:00 pm daily	Open 9am-5pm daily
+choice	time	open between 9 and 10 am	Open between 9:00 and 10:00 am	Open between 9 and 10:00 am
+choice	time	lunch at 12 noon	Lunch at 12:00 noon	Lunch at 12 noon
+choice	time	deadline is 12 midnight	Deadline is 12:00 midnight	Deadline is 12 midnight
+clear	time	meet at 9 a. m. sharp	Meet at 9:00 am sharp	Meet at 9 a. M. Sharp
+clear	time	meet at 9,30 pm	Meet at 9:30 pm	Meet at 9,30 pm
+clear	date	see you on 5th march	See you on 5th March	See you on 5th march
+clear	date	the exam is on may 12	The exam is on May 12	The exam is on may 12
+clear	date	submit by march 3	Submit by March 3	Submit by march 3
+clear	date	submit by december five	Submit by December 5	Submit by December five
+clear	date	it is the twenty first of june	It is the 21st of June	It is the twenty first of June
+clear	date	born in twenty twenty six	Born in 2026	Born in twenty twenty six
+clear	date	born in nineteen ninety eight	Born in 1998	Born in nineteen ninety eight
+choice	date	the date is 1 12 2026	The date is 1/12/2026	The date is 1 12 2026
+clear	number	we sold one hundred and twenty five units	We sold 125 units	We sold one hundred and twenty five units
+choice	number	there are two thousand students	There are 2000 students	There are two thousand students
+clear	number	the value is three point five	The value is 3.5	The value is three point five
+choice	number	temperature is minus five degrees	Temperature is -5 degrees	Temperature is minus five degrees
+clear	number	population is one million	Population is 1 million	Population is one million
+clear	number	i came twenty first	I came 21st	I came twenty first
+clear	number	read page number forty two	Read page number 42	Read page number forty two
+clear	number	room number three zero four	Room number 304	Room number three zero four
+clear	phone	my number is nine eight seven six five four three two one zero	My number is 9876543210	My number is nine eight seven six five four three two one zero
+clear	phone	call plus nine one 98765 43210	Call +91 98765 43210	Call plus nine one 98765 43210
+clear	phone	the otp is four two seven one	The OTP is 4271	The otp is four two seven one
+clear	phone	the pin code is five zero zero zero eight one	The pin code is 500081	The pin code is five zero zero zero eight one
+clear	phone	it ends in double nine eight	It ends in 998	It ends in double nine eight
+clear	phone	dial triple zero	Dial 000	Dial triple zero
+choice	money	it costs 500 rupees	It costs ₹500	It costs 500 rupees
+choice	money	it costs five hundred rupees	It costs ₹500	It costs five hundred rupees
+choice	money	it costs forty dollars	It costs $40	It costs 40 dollars
+choice	money	the budget is two lakh rupees	The budget is ₹2 lakh	The budget is two lakh rupees
+clear	money	we raised one crore	We raised 1 crore	We raised one crore
+clear	money	the salary is twelve lakh per annum	The salary is 12 lakh per annum	The salary is twelve lakh per annum
+clear	money	it is rs 500 pm	It is Rs 500 pm	It is rs 500 pm
+clear	money	pay twenty five paise	Pay 25 paise	Pay twenty five paise
+clear	unit	it grew 25 per cent	It grew 25%	It grew 25 per cent
+choice	unit	run five kilometers	Run 5 km	Run five kilometers
+choice	unit	it weighs ten kilograms	It weighs 10 kg	It weighs ten kilograms
+clear	unit	i have sixteen gb ram	I have 16 GB RAM	I have sixteen gb ram
+choice	unit	it is thirty two degrees celsius	It is 32°C	It is thirty two degrees celsius
+clear	unit	the file is 250 mb	The file is 250 MB	The file is 250 mb
+choice	unit	speed is sixty km per hour	Speed is 60 km per hour	Speed is sixty km per hour
+clear	web	mail me at john dot doe at example dot com	Mail me at john.doe@example.com	Mail me at john dot doe at example dot com
+clear	web	mail me at asha at the rate example dot com	Mail me at asha@example.com	Mail me at asha at the rate example dot com
+clear	web	john.doe@example.com is my mail	john.doe@example.com is my mail	John.doe@example.com is my mail
+clear	web	github.com is down	github.com is down	Github.com is down
+clear	web	visit w w w dot example dot com	Visit www.example.com	Visit w w w dot example dot com
+clear	web	youtube dot com	youtube.com	youtube dot com
+clear	symbol	use hashtag nexus today	Use #nexus today	Use hashtag nexus today
+clear	symbol	tag at the rate asha	Tag @asha	Tag at the rate asha
+choice	symbol	type user underscore name	Type user_name	Type user underscore name
+choice	symbol	the path is src slash main	The path is src/main	The path is src slash main
+choice	symbol	he is a part dash time worker	He is a part-time worker	He is a part dash time worker
+choice	symbol	run git commit dash m	Run git commit -m	Run git commit dash m
+choice	symbol	tom ampersand jerry	Tom & jerry	Tom ampersand jerry
+choice	literal	he semicolon is my favourite word is false	He semicolon is my favourite word is false	He; is my favourite word is false
+choice	literal	unquote is a word	Unquote is a word	" Is a word
+choice	correct	meet on monday, sorry i mean tuesday	Meet on Tuesday	Tuesday
+choice	correct	meet at 5, actually 6	Meet at 6	Meet at 5, actually 6
+choice	correct	the the meeting is today	The meeting is today	The the meeting is today
+clear	filler	i was, um, late	I was late	I was, late
+clear	caps	iPhone sales rose	iPhone sales rose	IPhone sales rose
+clear	caps	eBay is an old site	eBay is an old site	EBay is an old site
+choice	caps	npm is installed	npm is installed	Npm is installed
+clear	caps	we use e.g. react here	We use e.g. react here	We use e.g. React here
+choice	caps	india vs. australia today	India vs. australia today	India vs. Australia today
+clear	caps	the meeting is in may	The meeting is in May	The meeting is in may
+choice	list	number one wake up new line number two eat	1. Wake up\n2. Eat	Number one wake up\nNumber two eat
+
+FUZZ 300000 random inputs, both modes
+cleaning the result again changes it: 2891
+    d "mm -" -> "-" -> ""
+    l "mm -" -> "-" -> ""
+    d "# um" -> "#" -> ""
+space at an end: 23
+    d "bullet point," -> "- "
+    d "$ ; bullet point" -> "$;\n- "
+    d "quarter bullet point." -> "Quarter\n- "

@@ -20,18 +20,23 @@ use enigo::{
 use std::thread;
 use std::time::Duration;
 
+/// Is `text` delivered by pasting? Long text, and anything with a line break: typed as keys, a line break presses
+/// Enter, which sends a chat message or runs a command. Pure.
+pub(crate) fn by_paste(text: &str) -> bool {
+    text.len() > 50 || text.contains(['\n', '\r'])
+}
+
 /// Type text into the currently focused input field.
 ///
-/// For short text (< 50 chars), uses enigo's `text()` which simulates
-/// individual key presses. For longer text, uses clipboard paste
-/// (Ctrl+V) to avoid autocomplete corruption and improve speed.
+/// For short one-line text (up to 50 bytes), uses enigo's `text()` which
+/// simulates individual key presses. Otherwise uses clipboard paste
+/// (Ctrl+V): see [`by_paste`].
 pub fn type_text(text: &str) -> Result<(), String> {
     tracing::info!("live: typing {} chars", text.len());
     let mut enigo = Enigo::new(&Settings::default())
         .map_err(|e| format!("enigo init: {e}"))?;
 
-    if text.len() > 50 {
-        // Use clipboard paste for longer text (OpenDex pattern)
+    if by_paste(text) {
         paste_text(text)?;
     } else {
         enigo
@@ -231,6 +236,18 @@ fn parse_key(token: &str) -> Option<Key> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_break_is_pasted_never_pressed_as_enter() {
+        for text in ["\n", "one\ntwo", "one\r\ntwo", "para\n\n"] {
+            assert!(by_paste(text), "{text:?}");
+        }
+        assert!(!by_paste("a short line"));
+        assert!(by_paste(&"long ".repeat(11)));
+        // the typing function asks this rule before it presses any key
+        let body = include_str!("keyboard.rs").split("pub fn type_text").nth(1).unwrap().split("pub(crate) fn paste_text").next().unwrap();
+        assert!(body.find("if by_paste(text)").unwrap() < body.find(".text(text)").unwrap());
+    }
 
     #[test]
     fn test_parse_key_special() {

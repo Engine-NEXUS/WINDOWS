@@ -1,0 +1,200 @@
+# Dictation formatting cases: what the speech engine may hand over, and what should be typed.
+# Columns, separated by " | ": category | mode | input | expected | kind
+#   mode: d = document, l = one-line box (chat, search)
+#   kind: clear = there is one right answer; choice = a style the owner has to decide (expected = proposed)
+# "\n" in expected is a line break. All names, numbers and addresses are made up.
+
+# ── times ──
+time | d | meet at 9 am | Meet at 9:00 am | clear
+time | d | meet at 9.30 PM. | Meet at 9:30 pm. | clear
+time | d | meet at nine fifteen in the morning | Meet at 9:15 in the morning | clear
+time | d | meet at 9 30 in the evening | Meet at 9:30 in the evening | clear
+time | d | meet at 9.30 tomorrow | Meet at 9:30 tomorrow | choice
+time | d | the train leaves at 21 30 | The train leaves at 21:30 | choice
+time | d | the train leaves at 21.30 hours | The train leaves at 21:30 hours | choice
+time | d | open from 9 to 5 pm | Open from 9:00 to 5:00 pm | choice
+time | d | open 9am-5pm daily | Open 9:00 am-5:00 pm daily | clear
+time | d | open between 9 and 10 am | Open between 9:00 and 10:00 am | choice
+time | d | call at seven o'clock | Call at 7 o'clock | clear
+time | d | call at half past nine | Call at half past nine | clear
+time | d | call at quarter to five pm | Call at quarter to 5 pm | clear
+time | d | lunch at 12 noon | Lunch at 12:00 noon | choice
+time | d | deadline is 12 midnight | Deadline is 12:00 midnight | choice
+time | d | meet at 9 a. m. sharp | Meet at 9:00 am sharp | clear
+time | d | meet at 9 30 P M | Meet at 9:30 pm | clear
+time | d | 9 pm works for me | 9:00 pm works for me | clear
+time | d | meet at 9 30 pm IST | Meet at 9:30 pm IST | clear
+time | d | it took 2 hours 30 minutes | It took 2 hours 30 minutes | clear
+time | d | the video is 5 30 long | The video is 5 30 long | choice
+time | d | meet at 9,30 pm | Meet at 9:30 pm | clear
+
+# ── dates ──
+date | d | see you on 5th december | See you on 5th December | clear
+date | d | see you on 5th march | See you on 5th March | clear
+date | d | the exam is on may 12 | The exam is on May 12 | clear
+date | d | submit by march 3 | Submit by March 3 | clear
+date | d | submit by december five | Submit by December 5 | clear
+date | d | it is the twenty first of june | It is the 21st of June | clear
+date | d | born in twenty twenty six | Born in 2026 | clear
+date | d | born in nineteen ninety eight | Born in 1998 | clear
+date | d | the date is 1 12 2026 | The date is 1/12/2026 | choice
+date | d | the date is 12/01/2026 | The date is 12/01/2026 | clear
+date | d | see you next monday | See you next Monday | clear
+date | d | the quarter one results | The quarter one results | clear
+
+# ── numbers ──
+number | d | i have five apples | I have five apples | choice
+number | d | we sold one hundred and twenty five units | We sold 125 units | clear
+number | d | there are two thousand students | There are 2000 students | choice
+number | d | the value is three point five | The value is 3.5 | clear
+number | d | the value is 3.14159 | The value is 3.14159 | clear
+number | d | temperature is minus five degrees | Temperature is -5 degrees | choice
+number | d | population is one million | Population is 1 million | clear
+number | d | i came twenty first | I came 21st | clear
+number | d | read page number forty two | Read page number 42 | clear
+number | d | room number three zero four | Room number 304 | clear
+number | d | the total is 1,25,000 | The total is 1,25,000 | clear
+number | d | no one came | No one came | clear
+number | d | one of them is mine | One of them is mine | clear
+number | d | this is the second time | This is the second time | clear
+
+# ── phone numbers and codes ──
+phone | d | my number is nine eight seven six five four three two one zero | My number is 9876543210 | clear
+phone | d | my number is 98765 43210 | My number is 98765 43210 | clear
+phone | d | call plus nine one 98765 43210 | Call +91 98765 43210 | clear
+phone | d | the otp is four two seven one | The OTP is 4271 | clear
+phone | d | the pin code is five zero zero zero eight one | The pin code is 500081 | clear
+phone | d | it ends in double nine eight | It ends in 998 | clear
+phone | d | dial triple zero | Dial 000 | clear
+
+# ── money ──
+money | d | it costs 500 rupees | It costs ₹500 | choice
+money | d | it costs five hundred rupees | It costs ₹500 | choice
+money | d | it costs forty dollars | It costs $40 | choice
+money | d | the budget is two lakh rupees | The budget is ₹2 lakh | choice
+money | d | the budget is 2.5 lakh | The budget is 2.5 lakh | clear
+money | d | we raised one crore | We raised 1 crore | clear
+money | d | the salary is twelve lakh per annum | The salary is 12 lakh per annum | clear
+money | d | it is rs 500 pm | It is Rs 500 pm | clear
+money | d | pay twenty five paise | Pay 25 paise | clear
+money | d | it is $19.99 only | It is $19.99 only | clear
+
+# ── units and percent ──
+unit | d | it grew twenty five percent | It grew 25% | clear
+unit | d | it grew 25 per cent | It grew 25% | clear
+unit | d | it is 5 mm thick | It is 5 mm thick | clear
+unit | d | use a 12 mm bolt | Use a 12 mm bolt | clear
+unit | d | the screen is five mm off | The screen is 5 mm off | clear
+unit | d | run five kilometers | Run 5 km | choice
+unit | d | it weighs ten kilograms | It weighs 10 kg | choice
+unit | d | i have sixteen gb ram | I have 16 GB RAM | clear
+unit | d | it is thirty two degrees celsius | It is 32°C | choice
+unit | d | the file is 250 mb | The file is 250 MB | clear
+unit | d | speed is sixty km per hour | Speed is 60 km per hour | choice
+
+# ── email and web ──
+web | d | mail me at john dot doe at example dot com | Mail me at john.doe@example.com | clear
+web | d | mail me at asha at the rate example dot com | Mail me at asha@example.com | clear
+web | d | john.doe@example.com is my mail | john.doe@example.com is my mail | clear
+web | d | github.com is down | github.com is down | clear
+web | d | visit w w w dot example dot com | Visit www.example.com | clear
+web | d | visit www.example.com today | Visit www.example.com today | clear
+web | d | open https://example.com/docs now | Open https://example.com/docs now | clear
+web | d | open report.pdf please | Open report.pdf please | clear
+web | d | install node.js first | Install node.js first | clear
+web | l | john.doe@example.com | john.doe@example.com | clear
+web | l | youtube dot com | youtube.com | clear
+
+# ── symbols and code ──
+symbol | d | use hashtag nexus today | Use #nexus today | clear
+symbol | d | tag at the rate asha | Tag @asha | clear
+symbol | d | type user underscore name | Type user_name | choice
+symbol | d | the path is src slash main | The path is src/main | choice
+symbol | d | he is a part dash time worker | He is a part-time worker | choice
+symbol | d | run git commit dash m | Run git commit -m | choice
+symbol | d | tom ampersand jerry | Tom & jerry | choice
+symbol | d | two plus two equals four | Two plus two equals four | choice
+symbol | d | add a smiley face | Add a smiley face | choice
+symbol | d | i use C++ and C# | I use C++ and C# | clear
+
+# ── punctuation said as words ──
+punct | d | hello comma how are you question mark | Hello, how are you? | clear
+punct | d | great exclamation mark | Great! | clear
+punct | d | line one new line line two | Line one\nLine two | clear
+punct | d | para one new paragraph para two | Para one\n\nPara two | clear
+punct | d | he said open quote yes close quote | He said "yes" | clear
+
+# ── the same words used as ordinary words ──
+literal | d | put a comma after the name | Put a comma after the name | clear
+literal | d | the car came to a full stop | The car came to a full stop | clear
+literal | d | there is a question mark over the plan | There is a question mark over the plan | clear
+literal | d | we launched a new line of products | We launched a new line of products | clear
+literal | d | read the next line of the poem | Read the next line of the poem | clear
+literal | d | start a new paragraph in your essay | Start a new paragraph in your essay | clear
+literal | d | that is a bullet point worth making | That is a bullet point worth making | clear
+literal | d | please delete that file | Please delete that file | clear
+literal | d | can you delete that email for me | Can you delete that email for me | clear
+literal | d | do not scratch that surface | Do not scratch that surface | clear
+literal | d | the lightning will strike that tower | The lightning will strike that tower | clear
+literal | d | take him to the ER now | Take him to the ER now | clear
+literal | d | the MM college is closed | The MM college is closed | clear
+literal | d | there was no wait at the bank | There was no wait at the bank | clear
+literal | d | i said no, wait for me | I said no, wait for me | clear
+literal | d | he semicolon is my favourite word is false | He semicolon is my favourite word is false | choice
+literal | d | the colon cancer report | The colon cancer report | clear
+literal | d | unquote is a word | Unquote is a word | choice
+
+# ── self corrections ──
+correct | d | meet at five, scratch that, meet at six | Meet at six | clear
+correct | d | meet at five scratch that meet at six | Meet at five scratch that meet at six | clear
+correct | d | send it to bob, no wait, send it to alice | Send it to alice | clear
+correct | d | meet on monday, sorry i mean tuesday | Meet on Tuesday | choice
+correct | d | meet at 5, actually 6 | Meet at 6 | choice
+correct | d | the the meeting is today | The meeting is today | choice
+
+# ── fillers ──
+filler | d | um i think uh we should go | I think we should go | clear
+filler | d | i was, um, late | I was late | clear
+filler | d | so, uh, what now | So, what now | choice
+filler | d | you know it is like really good | You know it is like really good | choice
+
+# ── capitals and names ──
+caps | d | iPhone sales rose | iPhone sales rose | clear
+caps | d | eBay is an old site | eBay is an old site | clear
+caps | d | npm is installed | npm is installed | choice
+caps | d | we use e.g. react here | We use e.g. react here | clear
+caps | d | dr. rao is here | Dr. Rao is here | clear
+caps | d | india vs. australia today | India vs. australia today | choice
+caps | d | i'm here and i'll stay | I'm here and I'll stay | clear
+caps | d | the meeting is in may | The meeting is in May | clear
+caps | d | you may go now | You may go now | clear
+caps | d | we march at dawn | We march at dawn | clear
+caps | l | hello there | hello there | clear
+
+# ── other languages and mixed speech ──
+mixed | d | kal 5 baje milte hain | Kal 5 baje milte hain | clear
+mixed | d | मुझे कल कॉल करना | मुझे कल कॉल करना | clear
+mixed | d | నాకు రేపు కాల్ చేయి | నాకు రేపు కాల్ చేయి | clear
+mixed | d | kindly do the needful and revert | Kindly do the needful and revert | clear
+
+# ── lists ──
+list | d | shopping list new line bullet point milk new line bullet point eggs | Shopping list\n- Milk\n- Eggs | clear
+list | d | number one wake up new line number two eat | 1. Wake up\n2. Eat | choice
+
+# ── one-line boxes ──
+oneline | l | best laptops under 50000. | best laptops under 50000 | clear
+oneline | l | hello new line world | hello world | clear
+oneline | l | how are you? | how are you? | clear
+oneline | l | meet at 9.30 p.m. | meet at 9:30 pm | clear
+
+# ── dots, dashes and engine habits ──
+engine | d | so... what happened | So... what happened | clear
+engine | d | wait - i am coming | Wait - I am coming | clear
+engine | d | it was (really) good | It was (really) good | clear
+engine | d | he said "hello" to me | He said "hello" to me | clear
+engine | d | rate it 5/5 stars | Rate it 5/5 stars | clear
+engine | d | the ratio is 16:9 here | The ratio is 16:9 here | clear
+engine | d | chapter 1: the start | Chapter 1: the start | clear
+engine | d | version 2.0.1 is out | Version 2.0.1 is out | clear
+engine | d | the score was 3-2 today | The score was 3-2 today | clear
+engine | d | it's 50% off, 😀 | It's 50% off, 😀 | clear
