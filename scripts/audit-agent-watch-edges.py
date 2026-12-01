@@ -31,9 +31,9 @@ test('audit definitive process exit survives an earlier provisional done',async(
 for(const name of ['OPENCODE','KILO'])test(`audit ${name} permission resume reports activity`,async()=>{
  const text=fs.readFileSync(process.env.NEXUS_HOOKS_SOURCE,'utf8');
  const raw=text.split(`const ${name}_PLUGIN_TEMPLATE: &str = r###"`)[1].split('"###;')[0];
- const posts=[];const source=raw.replace('export const NexusAgentEvent','const NexusAgentEvent').replace(/export default[^;]+;/g,'');
+ const posts=[];const source=raw.replace(/export default[^;]+;/g,'');
  const ctx=vm.createContext({process:{env:{}},AbortSignal,fetch:async(url,r)=>posts.push({url,body:JSON.parse(r.body)})});
- const factory=vm.runInContext(source+`; ${name==='KILO'?'server':'NexusAgentEvent'}`,ctx);
+ const factory=vm.runInContext(source+`; server`,ctx);
  const client={session:{get:async()=>({data:{}}),messages:async()=>({data:[]})}};
  const hooks=await factory({client});
  await hooks.event({event:{type:'message.updated',properties:{info:{sessionID:'s',role:'user',id:'m'}}}});

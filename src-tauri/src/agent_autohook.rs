@@ -18,6 +18,16 @@ pub fn missing(present: &[Agent], installed: impl Fn(Agent) -> bool) -> Vec<Agen
     present.iter().copied().filter(|a| !a.observe_only() && *a != Agent::Devin && !installed(*a)).collect()
 }
 
+/// Put the hook script back if it is gone. NEXUS's own file, so this does not depend on `agentAutoHook`.
+fn repair_script(dir: &Path) {
+    let token = agent_hooks::agent_event_token();
+    match agent_hooks::ensure_script(dir, &token, crate::webhook::WEBHOOK_PORT) {
+        Ok(true) => tracing::info!("[AUTOHOOK] hook script written"),
+        Ok(false) => {}
+        Err(e) => tracing::warn!("[AUTOHOOK] could not write the hook script: {e:?}"),
+    }
+}
+
 /// Pure: the one line shown after new hooks were added.
 pub fn notice(done: &[Agent]) -> Option<String> {
     let names: Vec<&str> = done.iter().map(|a| a.label()).collect();
@@ -48,14 +58,17 @@ pub fn scan_and_hook_forced<R: Runtime>(app: &AppHandle<R>) -> Vec<Agent> {
 
 fn scan<R: Runtime>(app: &AppHandle<R>, forced: bool) -> Vec<Agent> {
     let Ok(dir) = app.path().app_data_dir() else { return Vec::new() };
+    repair_script(&dir);
     if !forced && !enabled(&dir) {
         return Vec::new();
     }
-    let todo = missing(&agent_hooks::agents_present(), |a| agent_hooks::config_path(a).map_or(true, |c| agent_hooks::is_installed(a, &c)));
+    let token = agent_hooks::agent_event_token();
+    let todo = missing(&agent_hooks::agents_present(), |a| {
+        agent_hooks::config_path(a).map_or(true, |c| agent_hooks::is_installed(a, &c) && !agent_hooks::is_outdated(a, &c, &token, crate::webhook::WEBHOOK_PORT))
+    });
     if todo.is_empty() {
         return Vec::new();
     }
-    let token = agent_hooks::agent_event_token();
     let script = match agent_hooks::write_script(&dir, &token, crate::webhook::WEBHOOK_PORT) {
         Ok(p) => p,
         Err(e) => {
@@ -111,6 +124,10 @@ pub fn agent_connect_status() -> Vec<crate::agent_link::Row> {
 
 pub fn start<R: Runtime>(app: AppHandle<R>) {
     let _ = std::thread::Builder::new().name("agent-autohook".into()).spawn(move || {
+        // at once: an agent already running calls the script on its very next step
+        if let Ok(dir) = app.path().app_data_dir() {
+            repair_script(&dir);
+        }
         std::thread::sleep(std::time::Duration::from_secs(FIRST_SCAN_DELAY_SECS));
         loop {
             let done = scan_and_hook(&app);
@@ -132,6 +149,16 @@ mod tests {
         let present = [Agent::Claude, Agent::OpenCode, Agent::Antigravity, Agent::Devin, Agent::Trae];
         let todo = missing(&present, |a| a == Agent::Claude);
         assert_eq!(todo, vec![Agent::OpenCode, Agent::Antigravity]);
+    }
+
+    #[test]
+    fn the_script_is_repaired_at_start_and_before_the_off_switch_is_read() {
+        let src = include_str!("agent_autohook.rs").split("#[cfg(test)]").next().unwrap();
+        let scan = src.split("fn scan<R").nth(1).unwrap();
+        assert!(scan.find("repair_script(&dir);").unwrap() < scan.find("!enabled(&dir)").unwrap());
+        let start = src.split("pub fn start<R").nth(1).unwrap();
+        assert!(start.find("repair_script(&dir);").unwrap() < start.find("sleep(std::time::Duration::from_secs(FIRST_SCAN_DELAY_SECS))").unwrap());
+        assert!(src.contains("!agent_hooks::is_outdated(a, &c, &token"), "an old plugin is replaced");
     }
 
     #[test]

@@ -141,6 +141,8 @@ pub enum Kind {
     Prompt,
     PreTool(ToolUse),
     PostTool,
+    /// A tool that has already finished, reported only afterwards (Antigravity).
+    Ran(ToolUse),
     Stop,
     Notify,
     End,
@@ -164,7 +166,7 @@ fn clean_token(s: &str, max: usize) -> String {
 
 fn session_id_of(json: Option<&Value>) -> String {
     json.and_then(|v| {
-        ["session_id", "sessionId", "conversation_id", "id"].iter().find_map(|k| v.get(*k).and_then(|x| x.as_str()))
+        ["session_id", "sessionId", "conversation_id", "conversationId", "id"].iter().find_map(|k| v.get(*k).and_then(|x| x.as_str()))
     })
     .map(|s| clean_token(s, 64))
     .filter(|s| !s.is_empty())
@@ -172,7 +174,7 @@ fn session_id_of(json: Option<&Value>) -> String {
 }
 
 fn cwd_of(json: Option<&Value>) -> Option<String> {
-    json.and_then(|v| v.get("cwd").and_then(|c| c.as_str()))
+    json.and_then(|v| v.get("cwd").and_then(|c| c.as_str()).or_else(|| v.get("workspacePaths")?.get(0)?.as_str()))
         .map(|c| c.chars().filter(|ch| !ch.is_control()).take(260).collect::<String>())
         .filter(|c| !c.trim().is_empty())
 }
@@ -183,14 +185,24 @@ fn last_component(path: &str) -> &str {
 
 /// A short, masked "what it touches" for a step: the command, the file name, the URL, the query.
 fn detail_of(input: Option<&Value>) -> Option<String> {
-    let input = input?;
-    let pick = |k: &str| input.get(k).and_then(|v| v.as_str()).map(str::trim).filter(|v| !v.is_empty());
-    let raw = if let Some(c) = pick("command") {
+    let input = input?.as_object()?;
+    // agents spell the same thing differently: "file_path", "filePath", "TargetFile", "CommandLine"
+    let pick = |names: &[&str]| {
+        names.iter().find_map(|name| {
+            input
+                .iter()
+                .find(|(k, _)| k.replace('_', "").eq_ignore_ascii_case(name))
+                .and_then(|(_, v)| v.as_str())
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+        })
+    };
+    let raw = if let Some(c) = pick(&["command", "commandline"]) {
         c.lines().next().unwrap_or(c).to_string()
-    } else if let Some(f) = pick("file_path").or_else(|| pick("path")) {
+    } else if let Some(f) = pick(&["filepath", "path", "targetfile", "absolutepath"]) {
         last_component(f).to_string()
     } else {
-        pick("url").or_else(|| pick("query")).or_else(|| pick("pattern")).map(str::to_string)?
+        pick(&["url", "query", "pattern"]).map(str::to_string)?
     };
     let masked = crate::session_verdict::prepare_tail(&raw);
     let one: String = masked.chars().filter(|c| !c.is_control()).take(MAX_DETAIL_CHARS).collect();
@@ -227,8 +239,15 @@ fn edit_of(name: &str, input: Option<&Value>) -> Option<EditView> {
 }
 
 fn tool_use_of(json: Option<&Value>) -> ToolUse {
-    let name = json.and_then(|v| v.get("tool_name")).and_then(|t| t.as_str()).map(|t| clean_token(t, 40)).filter(|t| !t.is_empty());
-    let input = json.and_then(|v| v.get("tool_input"));
+    // Antigravity wraps both: { "toolCall": { "name": ..., "args": ... } }
+    let call = json.and_then(|v| v.get("toolCall"));
+    let name = json
+        .and_then(|v| v.get("tool_name"))
+        .or_else(|| call.and_then(|c| c.get("name")))
+        .and_then(|t| t.as_str())
+        .map(|t| clean_token(t, 40))
+        .filter(|t| !t.is_empty());
+    let input = json.and_then(|v| v.get("tool_input")).or_else(|| call.and_then(|c| c.get("args")));
     let edit = name.as_deref().and_then(|n| edit_of(n, input));
     ToolUse { detail: detail_of(input), edit, name }
 }
@@ -241,6 +260,7 @@ pub fn parse(query: &str, body: &str) -> Option<Ev> {
     let kind = match query_value(query, "event")? {
         "start" => Kind::Prompt,
         "pretool" => Kind::PreTool(tool_use_of(json.as_ref())),
+        "posttool" if json.as_ref().is_some_and(|v| v.get("toolCall").is_some()) => Kind::Ran(tool_use_of(json.as_ref())),
         "posttool" => Kind::PostTool,
         "stop" => Kind::Stop,
         "notification" => Kind::Notify,
@@ -321,6 +341,8 @@ impl Monitor {
             s.cwd = Some(c.clone());
         }
         match &ev.kind {
+            // Antigravity says "start" before every model call, so only the first one of a run begins a new timeline
+            Kind::Prompt if ev.agent == Agent::Antigravity && was_running => s.state = State::Thinking,
             Kind::Prompt => {
                 s.state = State::Thinking;
                 s.tool = None;
@@ -356,6 +378,18 @@ impl Monitor {
                     s.state = State::Thinking;
                 }
                 s.tool = None;
+            }
+            Kind::Ran(tool) => {
+                if !has_approval {
+                    s.state = State::Working;
+                }
+                // the latest tool is the best answer to "what is it doing": nothing says when the next one starts
+                s.tool = tool.name.clone();
+                s.ended_ms = None;
+                s.steps.push(Step { tool: tool.name.clone().unwrap_or_else(|| "Tool".into()), detail: tool.detail.clone(), state: StepState::Done });
+                if s.steps.len() > MAX_STEPS {
+                    s.steps.remove(0);
+                }
             }
             Kind::Notify => s.state = State::Waiting,
             Kind::Stop => {
@@ -1636,6 +1670,44 @@ mod tests {
         assert_eq!(decision, None, "the hook prints nothing: the agent already has its answer");
         assert!(t0.elapsed() < Duration::from_secs(3), "released at once, not after the timeout");
         assert!(!lock_monitor().approvals.iter().any(|a| a.session_key == "claude:elsewhere1"));
+    }
+
+    fn from_antigravity(event: &str, body: &str) -> Ev {
+        parse(&format!("agent=antigravity&event={event}"), body).expect("an event")
+    }
+
+    #[test]
+    fn antigravity_tools_are_listed_and_survive_its_repeated_starts() {
+        let start = r#"{"conversationId":"c-1","workspacePaths":["D:/work/app"],"invocationNum":1}"#;
+        let ran = r#"{"conversationId":"c-1","toolCall":{"id":"t","name":"run_command","args":{"CommandLine":"npm test"}},"stepIdx":2}"#;
+        let edit = r#"{"conversationId":"c-1","toolCall":{"id":"u","name":"view_file","args":{"AbsolutePath":"D:/work/app/src/main.ts"}}}"#;
+        let first = from_antigravity("start", start);
+        assert_eq!((first.session_id.as_str(), first.cwd.as_deref()), ("c-1", Some("D:/work/app")));
+        let mut m = Monitor::new();
+        m.apply(&first, T);
+        m.apply(&from_antigravity("posttool", ran), T + 1);
+        m.apply(&from_antigravity("start", start), T + 2); // before the next model call, same run
+        m.apply(&from_antigravity("posttool", edit), T + 3);
+        let s = &m.sessions[0];
+        let steps: Vec<(&str, Option<&str>, &StepState)> = s.steps.iter().map(|x| (x.tool.as_str(), x.detail.as_deref(), &x.state)).collect();
+        assert_eq!(steps, vec![("run_command", Some("npm test"), &StepState::Done), ("view_file", Some("main.ts"), &StepState::Done)]);
+        assert_eq!((s.state, s.tool.as_deref(), s.started_ms), (State::Working, Some("view_file"), T));
+        // after the stop, the next start is a new run with a clean list
+        m.apply(&from_antigravity("stop", r#"{"conversationId":"c-1","fullyIdle":true}"#), T + 4);
+        m.apply(&from_antigravity("start", start), T + 5);
+        assert!(m.sessions[0].steps.is_empty());
+        assert_eq!(m.sessions[0].started_ms, T + 5);
+    }
+
+    #[test]
+    fn a_claude_post_tool_and_another_agents_new_prompt_behave_as_before() {
+        assert_eq!(parse("agent=claude&event=posttool", r#"{"tool_name":"Bash"}"#).unwrap().kind, Kind::PostTool);
+        let mut m = Monitor::new();
+        m.apply(&ev(Agent::Claude, "s1", Kind::PreTool(ToolUse::named("Bash"))), T);
+        m.apply(&ev(Agent::Claude, "s1", Kind::Prompt), T + 1);
+        assert!(m.sessions[0].steps.is_empty());
+        let e = parse("agent=opencode&event=pretool", r#"{"session_id":"o","tool_name":"read","tool_input":{"filePath":"D:/a/b.rs"}}"#).unwrap();
+        assert_eq!(e.kind, Kind::PreTool(ToolUse { name: Some("read".into()), detail: Some("b.rs".into()), edit: None }));
     }
 }
 

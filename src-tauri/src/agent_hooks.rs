@@ -252,7 +252,7 @@ if \"%EV%\"==\"\" set EV=stop\r\n\
 if /i \"%AG%\"==\"aider\" goto aider\r\n\
 if /i \"%EV%\"==\"permission\" goto perm\r\n\
 if /i \"%EV%\"==\"pretool\" goto pre\r\n\
-curl.exe -s -m 3 -X POST \"http://127.0.0.1:@PORT@/agent-event?agent=%AG%&event=%EV%&watch=%NEXUS_WATCH_ID%\" -H \"Authorization: Bearer @TOKEN@\" -H \"Content-Type: application/json\" --data-binary @- >nul 2>&1\r\n\
+curl.exe -s --connect-timeout 1 -m 3 -X POST \"http://127.0.0.1:@PORT@/agent-event?agent=%AG%&event=%EV%&watch=%NEXUS_WATCH_ID%\" -H \"Authorization: Bearer @TOKEN@\" -H \"Content-Type: application/json\" --data-binary @- >nul 2>&1\r\n\
 goto out\r\n\
 :perm\r\n\
 rem a permission request is held open until the Agent Island answers; curl prints the reply the agent expects\r\n\
@@ -260,10 +260,10 @@ curl.exe -s -m 112 -X POST \"http://127.0.0.1:@PORT@/agent-approval?agent=%AG%\"
 exit /b 0\r\n\
 :pre\r\n\
 rem before each tool call: curl prints NEXUS's answer: {} normally, or the battery guard's order to stop\r\n\
-curl.exe -s -m 3 -X POST \"http://127.0.0.1:@PORT@/agent-event?agent=%AG%&event=%EV%&watch=%NEXUS_WATCH_ID%\" -H \"Authorization: Bearer @TOKEN@\" -H \"Content-Type: application/json\" --data-binary @-\r\n\
+curl.exe -s --connect-timeout 1 -m 3 -X POST \"http://127.0.0.1:@PORT@/agent-event?agent=%AG%&event=%EV%&watch=%NEXUS_WATCH_ID%\" -H \"Authorization: Bearer @TOKEN@\" -H \"Content-Type: application/json\" --data-binary @-\r\n\
 exit /b 0\r\n\
 :aider\r\n\
-curl.exe -s -m 3 -X POST \"http://127.0.0.1:@PORT@/agent-event?agent=%AG%&event=%EV%&watch=%NEXUS_WATCH_ID%\" -H \"Authorization: Bearer @TOKEN@\" --data-urlencode \"cwd=%CD%\" >nul 2>&1\r\n\
+curl.exe -s --connect-timeout 1 -m 3 -X POST \"http://127.0.0.1:@PORT@/agent-event?agent=%AG%&event=%EV%&watch=%NEXUS_WATCH_ID%\" -H \"Authorization: Bearer @TOKEN@\" --data-urlencode \"cwd=%CD%\" >nul 2>&1\r\n\
 :out\r\n\
 if /i \"%AG%\"==\"kiro\" exit /b 0\r\n\
 if /i \"%AG%\"==\"cursor\" goto cursor\r\n\
@@ -280,7 +280,7 @@ AG=\"$1\"\n\
 EV=\"${2:-stop}\"\n\
 URL=\"http://127.0.0.1:@PORT@/agent-event?agent=$AG&event=$EV&watch=${NEXUS_WATCH_ID:-}\"\n\
 if [ \"$EV\" = \"pretool\" ]; then\n\
-  curl -s -m 3 -X POST \"$URL\" -H \"Authorization: Bearer @TOKEN@\" -H \"Content-Type: application/json\" --data-binary @-\n\
+  curl -s --connect-timeout 1 -m 3 -X POST \"$URL\" -H \"Authorization: Bearer @TOKEN@\" -H \"Content-Type: application/json\" --data-binary @-\n\
   exit 0\n\
 fi\n\
 if [ \"$EV\" = \"permission\" ]; then\n\
@@ -288,9 +288,9 @@ if [ \"$EV\" = \"permission\" ]; then\n\
   exit 0\n\
 fi\n\
 if [ \"$AG\" = \"aider\" ]; then\n\
-  curl -s -m 3 -X POST \"$URL\" -H \"Authorization: Bearer @TOKEN@\" --data-urlencode \"cwd=$PWD\" >/dev/null 2>&1\n\
+  curl -s --connect-timeout 1 -m 3 -X POST \"$URL\" -H \"Authorization: Bearer @TOKEN@\" --data-urlencode \"cwd=$PWD\" >/dev/null 2>&1\n\
 else\n\
-  curl -s -m 3 -X POST \"$URL\" -H \"Authorization: Bearer @TOKEN@\" -H \"Content-Type: application/json\" --data-binary @- >/dev/null 2>&1\n\
+  curl -s --connect-timeout 1 -m 3 -X POST \"$URL\" -H \"Authorization: Bearer @TOKEN@\" -H \"Content-Type: application/json\" --data-binary @- >/dev/null 2>&1\n\
 fi\n\
 if [ \"$AG\" = \"kiro\" ]; then exit 0; fi\n\
 if [ \"$AG\" = \"cursor\" ]; then echo '{\"continue\":true}'; else echo '{}'; fi\n\
@@ -317,6 +317,17 @@ pub fn write_script(app_data: &Path, token: &str, port: u16) -> Result<PathBuf, 
         let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
     }
     Ok(path)
+}
+
+/// Put the script where the agents' hooks point, if it is missing or out of date. `true` = it was written. A settings
+/// file naming the script says nothing about the script being there (it was once written where only one program could
+/// see it, and every other agent's hook failed with "cannot find the path").
+pub fn ensure_script(app_data: &Path, token: &str, port: u16) -> Result<bool, HookError> {
+    let current = std::fs::read_to_string(script_path(app_data)).ok();
+    if current.as_deref() == Some(script_text(token, port).as_str()) {
+        return Ok(false);
+    }
+    write_script(app_data, token, port).map(|_| true)
 }
 
 // ─── Editing settings files that hold a map of hook lists (Claude Code, Gemini CLI, Cursor) ──────
@@ -546,10 +557,12 @@ pub fn windsurf_has_hook(existing: &str) -> bool {
 // ─── Antigravity: ~/.gemini/config/hooks.json (App, CLI and IDE share it) ───────────────────────────
 
 /// The file is a map of NAMED hooks; ours is one entry of it. For events other than tool use the handlers sit directly
-/// under the event key (Antigravity's hooks documentation). `Stop` fires when the execution loop terminates;
-/// `PreInvocation` fires before each model call, which is how a new turn is noticed.
+/// under the event key (Antigravity's hooks documentation); a tool event wraps them in a `matcher` group. `Stop` fires
+/// when the execution loop terminates; `PreInvocation` fires before each model call, which is how a new turn is
+/// noticed; `PostToolUse` fires after a tool and expects `{}`. NEXUS must NOT hook `PreToolUse`: Antigravity makes
+/// that hook decide ("allow" would skip the user's permission prompt, "ask" would add one).
 const ANTIGRAVITY_HOOK_NAME: &str = "nexus-agent-event";
-const ANTIGRAVITY_EVENTS: &[(&str, &str)] = &[("Stop", "stop"), ("PreInvocation", "start")];
+const ANTIGRAVITY_EVENTS: &[(&str, &str)] = &[("Stop", "stop"), ("PreInvocation", "start"), ("PostToolUse", "posttool")];
 
 /// Hooks NEXUS wrote before the marker travelled as an argument: `<...\NEXUS-~1.CMD | ...\nexus-agent-event.cmd>
 /// antigravity <stop|start>`, nothing else. Live 2026-10-19: the user's own file looked like this and NEXUS refused to
@@ -585,7 +598,9 @@ pub fn antigravity_add_hook(existing: &str, script: &Path) -> Result<String, Hoo
     }
     let mut group = serde_json::Map::new();
     for (event, kind) in ANTIGRAVITY_EVENTS {
-        group.insert((*event).to_string(), json!([ { "type": "command", "command": command_line(script, "antigravity", kind)?, "timeout": 10 } ]));
+        let handler = json!({ "type": "command", "command": command_line(script, "antigravity", kind)?, "timeout": 10 });
+        let list = if event.ends_with("ToolUse") { json!([ { "matcher": "*", "hooks": [handler] } ]) } else { json!([handler]) };
+        group.insert((*event).to_string(), list);
     }
     obj.insert(ANTIGRAVITY_HOOK_NAME.to_string(), Value::Object(group));
     pretty(&root)
@@ -604,7 +619,8 @@ pub fn antigravity_remove_hook(existing: &str) -> Result<(String, bool), HookErr
 pub fn antigravity_has_hook(existing: &str) -> bool {
     parse_settings(existing).ok().map_or(false, |r| {
         r.get(ANTIGRAVITY_HOOK_NAME)
-            .map_or(false, |g| antigravity_group_is_ours(g) && ANTIGRAVITY_EVENTS.iter().all(|(e, _)| g.get(*e).and_then(|l| l.as_array()).map_or(false, |l| !l.is_empty())))
+            // the two events every NEXUS hook has had: an older hook is still ours (see `is_outdated`)
+            .map_or(false, |g| antigravity_group_is_ours(g) && ["Stop", "PreInvocation"].iter().all(|e| g.get(*e).and_then(|l| l.as_array()).map_or(false, |l| !l.is_empty())))
     })
 }
 
@@ -766,10 +782,11 @@ pub fn aider_has_notify(existing: &str) -> bool {
 // ─── OpenCode: a plugin file of its own ──────────────────────────────────────────────────────────
 
 /// OpenCode loads every file in `~/.config/opencode/plugins/` at startup, so NEXUS owns one file there and never
-/// edits the user's config. The plugin posts `session.idle` (with the last assistant text, read through the SDK client
-/// it is given), permission prompts and new user messages. Sub-agent sessions (they have a `parentID`) are ignored,
-/// so a helper finishing is not mistaken for the whole session finishing.
-const OPENCODE_PLUGIN_TEMPLATE: &str = r###"// NEXUS agent hook (nexus-agent-event): tells NEXUS when OpenCode stops. Remove with "disconnect opencode".
+/// edits the user's config. OpenCode 2 needs a default export with an `id` and `setup`: it follows the event stream
+/// (turn started and ended, each tool call, permission prompts, the last reply). OpenCode 1 uses `server`. Sub-agent
+/// sessions (they have a `parentID`) are ignored, so a helper finishing is not mistaken for the whole session.
+/// Of a tool's input only the command, file, address or search is sent, never file contents.
+const OPENCODE_PLUGIN_TEMPLATE: &str = r###"// NEXUS agent hook (nexus-agent-event): tells NEXUS what OpenCode is doing. Remove with "disconnect opencode".
 const ENDPOINT = "http://127.0.0.1:@PORT@/agent-event";
 const TOKEN = "@TOKEN@";
 
@@ -784,7 +801,8 @@ const post = async (event, body) => {
   } catch (_) {}
 };
 
-export const NexusAgentEvent = async ({ client }) => {
+// OpenCode 1
+const server = async ({ client }) => {
   const isSubSession = async (id) => {
     try {
       const res = await client.session.get({ path: { id } });
@@ -828,6 +846,73 @@ export const NexusAgentEvent = async ({ client }) => {
     },
   };
 };
+
+// OpenCode 2: events are { type, data: { sessionID, ... } }
+const TYPES = [
+  "session.execution.started", "session.execution.succeeded", "session.execution.failed", "session.execution.interrupted",
+  "session.tool.input.started", "session.tool.called", "session.tool.success", "session.tool.failed",
+  "session.text.ended", "permission.asked",
+];
+const SHOWN = ["command", "filePath", "path", "url", "query", "pattern"];
+const shown = (input) => Object.fromEntries(SHOWN.filter((k) => input && typeof input[k] === "string").map((k) => [k, input[k].slice(0, 500)]));
+
+const setup = (ctx) => {
+  const abort = new AbortController();
+  const roots = new Map(); // sessionID -> is it a root session
+  const replies = new Map(); // sessionID -> last reply text
+  const tools = new Map(); // tool call id -> tool name
+  const cwd = (ctx.location && ctx.location.directory) || undefined;
+  const isRoot = async (id) => {
+    if (!roots.has(id)) {
+      try {
+        const res = await ctx.session.get({ sessionID: id });
+        const info = (res && res.data) || res;
+        if (!info) return false;
+        roots.set(id, !info.parentID);
+      } catch (_) {
+        return false; // Cannot verify the parent: do not announce this session as a root task.
+      }
+    }
+    return roots.get(id);
+  };
+  const handle = async (event) => {
+    const type = event && event.type;
+    const data = (event && event.data) || {};
+    const id = data.sessionID;
+    if (!type || !id) return;
+    if (type === "session.tool.input.started") return void tools.set(data.id, data.name);
+    if (type === "session.text.ended") return void (data.text && replies.set(id, data.text));
+    if (!(await isRoot(id))) return;
+    const base = { session_id: id, cwd };
+    if (type === "session.execution.started") {
+      replies.delete(id);
+      await post("start", base);
+    } else if (type === "session.tool.called") {
+      await post("pretool", { ...base, tool_name: tools.get(data.id) || "tool", tool_input: shown(data.input) });
+    } else if (type === "session.tool.success" || type === "session.tool.failed") {
+      const name = tools.get(data.id);
+      tools.delete(data.id);
+      await post("posttool", { ...base, tool_name: name });
+    } else if (type === "permission.asked") {
+      await post("notification", base);
+    } else if (type.startsWith("session.execution.")) {
+      const status = type.slice("session.execution.".length);
+      await post("stop", { ...base, status, last_assistant_message: replies.get(id) || "" });
+    }
+  };
+  (async () => {
+    try {
+      for await (const event of ctx.event.subscribe({ types: TYPES, signal: abort.signal })) {
+        try {
+          await handle(event);
+        } catch (_) {}
+      }
+    } catch (_) {}
+  })();
+  return () => abort.abort();
+};
+
+export default { id: "nexus-agent-event", server, setup };
 "###;
 
 pub fn opencode_plugin_text(token: &str, port: u16) -> String {
@@ -1206,6 +1291,22 @@ pub fn uninstall(agent: Agent, cfg: &Path) -> Result<bool, HookError> {
     Ok(removed)
 }
 
+/// A hook of ours that an older build wrote: an OpenCode or Kilo plugin file in an old format, or an Antigravity hook
+/// that does not report tools yet.
+pub fn is_outdated(agent: Agent, cfg: &Path, token: &str, port: u16) -> bool {
+    let want = match agent {
+        Agent::Antigravity => {
+            let text = std::fs::read_to_string(cfg).unwrap_or_default();
+            let lacks = |event: &str| parse_settings(&text).map_or(false, |r| r.get(ANTIGRAVITY_HOOK_NAME).map_or(false, |g| g.get(event).is_none()));
+            return antigravity_has_hook(&text) && ANTIGRAVITY_EVENTS.iter().any(|(event, _)| lacks(event));
+        }
+        Agent::OpenCode => opencode_plugin_text(token, port),
+        Agent::Kilo => kilo_plugin_text(token, port),
+        _ => return false,
+    };
+    std::fs::read_to_string(cfg).map_or(false, |have| have.contains(MARKER) && have.replace("\r\n", "\n") != want.replace("\r\n", "\n"))
+}
+
 pub fn is_installed(agent: Agent, cfg: &Path) -> bool {
     let Ok(text) = read_or_empty(cfg) else { return false };
     match agent {
@@ -1332,6 +1433,13 @@ fn stop_info(agent: Agent, v: &Value) -> StopInfo {
                 info.ok = Some(false);
             }
             info.fully_idle = v.get("fullyIdle").and_then(|b| b.as_bool());
+        }
+        Agent::OpenCode => {
+            info.ok = match v.get("status").and_then(|s| s.as_str()) {
+                Some("succeeded") => Some(true),
+                Some(_) => Some(false),
+                None => None,
+            };
         }
         Agent::Cursor => {
             info.ok = match v.get("status").and_then(|s| s.as_str()) {
@@ -2772,7 +2880,7 @@ All tests pass."));
         std::fs::write(dir.join("p.mjs"), opencode_plugin_text("js-token", port)).unwrap();
         std::fs::write(
             dir.join("run.mjs"),
-            r#"import { NexusAgentEvent } from "./p.mjs";
+            r#"import plugin from "./p.mjs";
 const client = {
   session: {
     get: async ({ path }) => ({ data: { id: path.id, parentID: path.id === "child" ? "root" : undefined } }),
@@ -2782,7 +2890,7 @@ const client = {
     ] }),
   },
 };
-const hooks = await NexusAgentEvent({ client });
+const hooks = await plugin.server({ client });
 await hooks.event({ event: { type: "message.updated", properties: { info: { role: "user" } } } });
 await hooks.event({ event: { type: "message.updated", properties: { info: { role: "assistant" } } } });
 await hooks.event({ event: { type: "permission.updated", properties: {} } });
@@ -2811,6 +2919,72 @@ await hooks.event({ event: { type: "session.idle", properties: { sessionID: "roo
             (Agent::OpenCode, EventKind::Stop),
         ]);
         assert_eq!(events[2].tail.as_deref(), Some("All 12 tests passed."), "the synthetic text part is not the reply");
+    }
+
+    #[test]
+    fn a_missing_or_old_hook_script_is_put_back() {
+        let dir = tmp("ensure_script");
+        assert_eq!(ensure_script(&dir, "tok", 39220), Ok(true), "missing");
+        assert_eq!(ensure_script(&dir, "tok", 39220), Ok(false), "current");
+        std::fs::remove_file(script_path(&dir)).unwrap();
+        assert_eq!(ensure_script(&dir, "tok", 39220), Ok(true), "deleted");
+        assert_eq!(ensure_script(&dir, "new-token", 39220), Ok(true), "out of date");
+        assert!(std::fs::read_to_string(script_path(&dir)).unwrap().contains("new-token"));
+        let _ = std::fs::remove_dir_all(&dir);
+        // a closed NEXUS costs an agent one second at most, and a permission request still waits for its answer
+        let text = script_text("tok", 39220);
+        assert_eq!(text.matches("--connect-timeout 1").count(), 3, "{text}");
+    }
+
+    #[test]
+    fn antigravity_reports_finished_tools_and_is_never_asked_to_decide_one() {
+        let script = Path::new(r"C:\n\nexus-agent-event.cmd");
+        let new = antigravity_add_hook("", script).unwrap();
+        let v: Value = serde_json::from_str(&new).unwrap();
+        let ours = &v["nexus-agent-event"];
+        assert_eq!(ours["PostToolUse"][0]["matcher"], "*");
+        assert!(ours["PostToolUse"][0]["hooks"][0]["command"].as_str().unwrap().ends_with(&format!(" antigravity posttool {MARKER}")));
+        assert!(ours.get("PreToolUse").is_none(), "a PreToolUse hook would change the user's permission prompts");
+        assert!(antigravity_has_hook(&new));
+        // a hook from an older build (start and stop only) is still ours, but out of date, so it is brought up to date
+        let mut old = v.clone();
+        old["nexus-agent-event"].as_object_mut().unwrap().remove("PostToolUse");
+        let old = old.to_string();
+        let dir = tmp("agy_outdated");
+        let cfg = dir.join("hooks.json");
+        let outdated = |text: &str| {
+            std::fs::write(&cfg, text).unwrap();
+            is_outdated(Agent::Antigravity, &cfg, "tok", 39220)
+        };
+        assert!(antigravity_has_hook(&old) && outdated(&old));
+        assert!(!outdated(&new), "current");
+        assert!(!outdated(r#"{"my-linter":{}}"#), "no hook of ours");
+        assert!(!outdated(&antigravity_add_hook(&old, script).unwrap()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!antigravity_remove_hook(&new).unwrap().0.contains("PostToolUse"));
+    }
+
+    #[test]
+    fn an_older_plugin_file_of_ours_is_outdated_and_a_current_or_foreign_one_is_not() {
+        let dir = tmp("outdated_plugin");
+        let file = dir.join("nexus-agent-event.js");
+        let check = || is_outdated(Agent::OpenCode, &file, "tok", 39220);
+        assert!(!check(), "no file");
+        std::fs::write(&file, format!("// {MARKER}\nexport const NexusAgentEvent = async () => ({{}});\n")).unwrap();
+        assert!(check(), "an older plugin of ours");
+        std::fs::write(&file, opencode_plugin_text("tok", 39220).replace('\n', "\r\n")).unwrap();
+        assert!(!check(), "current, whatever the line endings");
+        assert!(is_outdated(Agent::OpenCode, &file, "other-token", 39220));
+        std::fs::write(&file, "export default {}").unwrap();
+        assert!(!check(), "not ours: left alone");
+        assert!(!is_outdated(Agent::Claude, &file, "tok", 39220));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn opencode_says_how_a_turn_ended() {
+        let ok = |status: &str| parse_event("agent=opencode&event=stop", &format!(r#"{{"status":"{status}"}}"#)).unwrap().info.ok;
+        assert_eq!((ok("succeeded"), ok("failed"), ok("interrupted")), (Some(true), Some(false), Some(false)));
     }
 
     #[test]
