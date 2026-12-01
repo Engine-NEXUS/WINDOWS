@@ -54,11 +54,15 @@ pub fn refusal(t: &Target) -> Option<String> {
     None
 }
 
-/// Heuristic: targets that take one line (Enter submits). Chat boxes and search/address fields.
+/// Terminals: a line break there runs the line, typed or pasted.
+const TERMINALS: &[&str] = &["windowsterminal", "cmd.exe", "powershell", "pwsh", "conhost", "wezterm", "alacritty", "mintty"];
+
+/// Heuristic: targets that take one line (Enter submits). Chat boxes, search/address fields and terminals.
 pub fn single_line_target(t: &Target) -> bool {
     let p = t.process.to_lowercase();
     let title = t.title.to_lowercase();
-    p.contains("whatsapp")
+    TERMINALS.iter().any(|name| p.starts_with(name))
+        || p.contains("whatsapp")
         || p.contains("telegram")
         || p.contains("discord")
         || p.contains("slack")
@@ -434,6 +438,9 @@ mod tests {
     fn chat_and_search_targets_are_single_line() {
         assert!(single_line_target(&tgt("WhatsApp", "whatsapp.root.exe")));
         assert!(single_line_target(&tgt("Search - Brave", "brave.exe")));
+        for terminal in ["WindowsTerminal.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "mintty.exe"] {
+            assert!(single_line_target(&tgt("build", terminal)), "{terminal}");
+        }
         assert!(!single_line_target(&tgt(
             "Untitled - Notepad",
             "notepad.exe"

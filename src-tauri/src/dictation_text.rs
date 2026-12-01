@@ -4,12 +4,14 @@
 //! is typed. Rules are deliberately conservative: when in doubt the words are kept as spoken, because
 //! silently rewriting what someone dictated is worse than leaving a filler word in.
 //!
-//! What it does: keeps the punctuation STT already produced, drops um/uh fillers, turns spoken
-//! punctuation and layout words ("comma", "question mark", "new line", "new paragraph", quotes,
-//! brackets) into the real characters, applies "scratch that" (alone = undo the previous insertion;
-//! inside an utterance = drop what came before it) and an explicitly paused "no, wait" correction,
+//! What it does: keeps everything STT wrote (punctuation, quotes, brackets, dashes, emoji, the marks of Indian
+//! scripts), drops um/uh fillers, turns spoken punctuation and layout words ("comma", "question mark", "new line",
+//! "new paragraph", quotes, brackets) into the real characters unless the speaker is talking about them ("a full
+//! stop", "a new line of products"), applies "scratch that" (alone = undo the previous insertion, as do "delete
+//! that" and "strike that"; between two pauses = drop what came before it) and a "no, wait" correction said with its
+//! pauses,
 //! capitalises sentences and the pronoun "I", turns spoken numbers before units into digits
-//! ("five p m" -> "5 pm"), strips the trailing period for one-line targets, and applies a user
+//! ("five dollars" -> "5 dollars"), writes clock times with am or pm as "9:00 am" / "9:30 pm", strips the trailing period for one-line targets, and applies a user
 //! dictionary.
 
 /// Where the text is going and what came before it.
@@ -40,25 +42,21 @@ fn is_marker(w: &str) -> bool {
     w.len() == 1 && w.chars().next().map_or(false, |c| PUNCT_CHARS.contains(&c))
 }
 
-/// Words as they were written (capitals kept: names and acronyms arrive correct from speech-to-text, and every match
-/// below ignores case). Trailing `, . ? ! : ;` are split off as marker words, other edge punctuation dropped; `+`, `#`
-/// and `@` belong to words ("C++", "C#", "#tag", "@name").
+/// Words as speech-to-text wrote them: names and acronyms arrive with their capitals (every match below ignores
+/// case). Only trailing `, . ? ! : ;` are split off, as marker words. Everything else stays on its word: quotes,
+/// brackets, dashes, emoji, the vowel marks of Indian scripts, and an ellipsis.
 fn words_of(raw: &str) -> Vec<String> {
     let mut out = Vec::new();
     for tok in raw.split_whitespace() {
-        let mut core = tok.trim_start_matches(|c: char| !(c.is_alphanumeric() || matches!(c, '\'' | '$' | '%' | '#' | '@')));
+        let mut core = tok;
         let mut trailing: Vec<char> = Vec::new();
         while let Some(last) = core.chars().last() {
-            if PUNCT_CHARS.contains(&last) {
-                trailing.push(last);
-                core = &core[..core.len() - last.len_utf8()];
-            } else if last.is_alphanumeric() || matches!(last, '%' | '\'' | '+' | '#') {
+            if !PUNCT_CHARS.contains(&last) || core.ends_with("..") {
                 break;
-            } else {
-                core = &core[..core.len() - last.len_utf8()]; // quotes, brackets, dashes
             }
+            trailing.push(last);
+            core = &core[..core.len() - last.len_utf8()];
         }
-        let core = core.trim_matches('\'');
         if !core.is_empty() {
             out.push(core.to_string());
         }
@@ -97,8 +95,6 @@ enum Tok {
     Bullet,
 }
 
-const SCRATCH_MID: &[&[&str]] = &[&["scratch", "that"], &["delete", "that"], &["strike", "that"]];
-
 fn starts_with_phrase(w: &[String], i: usize, phrase: &[&str]) -> bool {
     i + phrase.len() <= w.len() && phrase.iter().enumerate().all(|(k, p)| w[i + k].eq_ignore_ascii_case(p))
 }
@@ -118,6 +114,60 @@ fn marker_static(w: &str) -> &'static str {
         _ => ";",
     }
 }
+
+/// "scratch that" said between two pauses inside an utterance (its start counts as a pause, and so does its end).
+/// "Delete that" and "strike that" are too ordinary for this: they work only on their own.
+fn scratch_between_pauses(w: &[String], i: usize) -> bool {
+    starts_with_phrase(w, i, &["scratch", "that"])
+        && (i == 0 || is_marker(&w[i - 1]))
+        && w.get(i + 2).map_or(i > 0, |x| is_marker(x))
+}
+
+/// A self-correction starting at `i` ("no, wait", "wait, no", "sorry I mean"), said with its pauses: the index after
+/// it. A comma must come before it, and "no, wait" needs a pause after it too, so "I said no, wait for me" is words.
+fn correction_at(w: &[String], i: usize) -> Option<usize> {
+    if i == 0 || w[i - 1] != "," {
+        return None;
+    }
+    let is = |at: usize, word: &str| w.get(at).is_some_and(|x| x.eq_ignore_ascii_case(word));
+    let past_pause = |at: usize| if w.get(at).is_some_and(|x| is_marker(x)) { at + 1 } else { at };
+    let second_at = past_pause(i + 1);
+    for (first, second) in [("no", "wait"), ("wait", "no")] {
+        if is(i, first) && is(second_at, second) && w.get(second_at + 1).is_some_and(|x| is_marker(x)) {
+            return Some(second_at + 1);
+        }
+    }
+    (is(i, "sorry") && is(second_at, "i") && is(second_at + 1, "mean")).then_some(second_at + 2)
+}
+
+/// Is the speaker talking about the mark ("a full stop", "the next line", "a new line of products") instead of asking
+/// for it? A closing quote or bracket is never judged this way: the words inside may well end in "the".
+fn talked_about(w: &[String], i: usize, used: usize, tok: &Tok) -> bool {
+    const ARTICLES: &[&str] = &["a", "an", "the", "my", "your", "his", "her", "our", "their", "its", "every", "each", "another"];
+    let back = |n: usize| i.checked_sub(n).map(|at| w[at].to_lowercase());
+    let article = |x: Option<String>| x.is_some_and(|x| ARTICLES.contains(&x.as_str()));
+    if matches!(tok, Tok::Close(_)) {
+        return false;
+    }
+    // "item a, semicolon, item b": there "a" is a label, not an article
+    let label = back(1).as_deref() == Some("a")
+        && back(2).is_some_and(|x| matches!(x.as_str(), "item" | "option" | "point" | "plan" | "part" | "section" | "type" | "group"));
+    (article(back(1)) && !label)
+        || (back(1).is_some_and(|x| matches!(x.as_str(), "big" | "huge")) && article(back(2)))
+        // "thanks comma of course" is still a comma, so only layout words are judged by a following "of"
+        || (matches!(tok, Tok::Break(_) | Tok::Bullet) && w.get(i + used).is_some_and(|x| x.eq_ignore_ascii_case("of")))
+}
+
+/// A hesitation sound. "ER" and "MM" in capitals are names, and "mm" after a number is millimetres.
+fn is_filler(w: &[String], i: usize) -> bool {
+    let bare = w[i].trim_end_matches(['.', '\u{2026}']);
+    let in_capitals = bare.len() > 1 && bare.chars().all(|c| c.is_ascii_uppercase());
+    let millimetres = bare.eq_ignore_ascii_case("mm") && i > 0 && w[i - 1].ends_with(|c: char| c.is_ascii_digit());
+    FILLERS.contains(&bare.to_lowercase().as_str()) && !in_capitals && !millimetres
+}
+
+/// Quotes and brackets that can hug a word.
+const HUGGERS: &[char] = &['"', '\'', '(', ')', '[', ']', '{', '}', '\u{201C}', '\u{201D}', '\u{2018}', '\u{2019}'];
 
 /// Spoken punctuation / layout words -> tokens.
 fn punctuation_at(w: &[String], i: usize) -> Option<(Tok, usize)> {
@@ -250,8 +300,100 @@ fn unit_after(w: &[String], i: usize) -> Option<(String, usize)> {
         "dollars" | "dollar" => Some(("dollars".to_string(), 1)),
         "rupees" | "rupee" => Some(("rupees".to_string(), 1)),
         "o'clock" => Some(("o'clock".to_string(), 1)),
+        "mm" => Some(("mm".to_string(), 1)),
         _ => None,
     }
+}
+
+// ── clock times ─────────────────────────────────────────────────────────────────────────────
+
+/// A spoken or written am/pm at `i`: ("am" or "pm", words used, written with dots).
+fn meridiem_at(w: &[String], i: usize) -> Option<(&'static str, usize, bool)> {
+    let word = w.get(i)?.to_lowercase();
+    let next_is_m = w.get(i + 1).is_some_and(|x| x.eq_ignore_ascii_case("m"));
+    match word.as_str() {
+        "am" => Some(("am", 1, false)),
+        "pm" => Some(("pm", 1, false)),
+        "a.m" => Some(("am", 1, true)),
+        "p.m" => Some(("pm", 1, true)),
+        "a" if next_is_m => Some(("am", 2, false)),
+        "p" if next_is_m => Some(("pm", 2, false)),
+        _ => None,
+    }
+}
+
+/// "9", "9.30", "9:30", "9-30" or "930": (hour, minutes if they are part of the number). "500" is left alone, as
+/// "500 pm" can mean "500 per month".
+fn clock_digits(s: &str) -> Option<(u32, Option<u32>)> {
+    let number = |d: &str| (!d.is_empty() && d.chars().all(|c| c.is_ascii_digit())).then(|| d.parse::<u32>().ok()).flatten();
+    if let Some((h, m)) = s.split_once(['.', ':', '-']) {
+        return if h.len() <= 2 && m.len() == 2 { Some((number(h)?, Some(number(m)?))) } else { None };
+    }
+    let value = number(s)?;
+    match s.len() {
+        1 | 2 => Some((value, None)),
+        3 | 4 if value % 100 != 0 => Some((value / 100, Some(value % 100))),
+        _ => None,
+    }
+}
+
+/// Minutes said as their own words after the hour: "30", "05", "thirty", "forty five", "oh five".
+fn minutes_at(w: &[String], i: usize) -> Option<(u32, usize)> {
+    let first = w.get(i)?.to_lowercase();
+    if first.len() == 2 && first.chars().all(|c| c.is_ascii_digit()) {
+        return first.parse().ok().map(|m| (m, 1));
+    }
+    if first == "oh" || first == "o" {
+        let digit = small_number(&w.get(i + 1)?.to_lowercase()).filter(|n| (1..=9).contains(n))?;
+        return Some((digit, 2));
+    }
+    number_at(w, i).filter(|(m, _)| *m >= 10)
+}
+
+/// A clock time with am or pm starting at `i`, written "9:30 pm": (text, words used, am/pm was written with dots).
+fn time_at(w: &[String], i: usize) -> Option<(String, usize, bool)> {
+    let first = w.get(i)?.to_lowercase();
+    // am/pm stuck to the digits: "9pm", "9.30p.m"
+    let stuck = [("a.m", "am"), ("p.m", "pm"), ("am", "am"), ("pm", "pm")].iter().find_map(|(end, half)| {
+        let (hour, minutes) = clock_digits(first.strip_suffix(end)?)?;
+        Some((hour, minutes, *half, end.contains('.')))
+    });
+    let (hour, minutes, half, used, dotted) = match stuck {
+        Some((hour, minutes, half, dotted)) => (hour, minutes, half, 1, dotted),
+        None => {
+            let (hour, mut minutes) = match clock_digits(&first) {
+                Some(read) => read,
+                None => (small_number(&first)?, None),
+            };
+            let mut used = 1;
+            if minutes.is_none() {
+                if let Some((m, n)) = minutes_at(w, i + 1).filter(|(_, n)| meridiem_at(w, i + 1 + n).is_some()) {
+                    minutes = Some(m);
+                    used += n;
+                }
+            }
+            let (half, n, dotted) = meridiem_at(w, i + used)?;
+            (hour, minutes, half, used + n, dotted)
+        }
+    };
+    if !(1..=12).contains(&hour) || minutes.is_some_and(|m| m > 59) {
+        return None;
+    }
+    let back = |n: usize| i.checked_sub(n).map(|at| w[at].to_lowercase());
+    let before = back(1);
+    // "half past nine pm" and "quarter to 9 pm" are not "9:00 pm"
+    let counted_from = before.as_deref() == Some("past")
+        || (before.as_deref() == Some("to")
+            && back(2).is_some_and(|x| matches!(x.as_str(), "quarter" | "minute" | "minutes" | "twenty")));
+    // "number 9 am I right" is a question, not a time
+    let question = half == "am"
+        && minutes.is_none()
+        && w.get(i + used).is_some_and(|x| x.eq_ignore_ascii_case("i"))
+        && before.as_deref().is_some_and(|x| !matches!(x, "at" | "by" | "from" | "until" | "till" | "around" | "after" | "before" | "to"));
+    if counted_from || question || before.as_deref().is_some_and(|x| tens(x).is_some()) {
+        return None;
+    }
+    Some((format!("{hour}:{:02} {half}", minutes.unwrap_or(0)), used, dotted))
 }
 
 // ── the cleaner ─────────────────────────────────────────────────────────────────────────────
@@ -261,14 +403,6 @@ pub fn clean(raw: &str, ctx: &Ctx) -> Cleaned {
     if raw.is_empty() {
         return Cleaned::default();
     }
-    let lower_raw = raw.to_lowercase();
-    // A correction only counts when the speaker audibly paused around it ("send it to Bob, no, wait,
-    // send it to Alice"); "no wait time" in a normal sentence must stay.
-    let paused_correction = lower_raw.contains("no, wait")
-        || lower_raw.contains(", no wait")
-        || lower_raw.contains("wait, no")
-        || lower_raw.contains("sorry, i mean")
-        || lower_raw.contains("sorry i mean");
 
     let mut words = words_of(raw);
     // "Nexus, scratch that." — a leading address is not dictation.
@@ -278,20 +412,16 @@ pub fn clean(raw: &str, ctx: &Ctx) -> Cleaned {
             words.remove(0);
         }
     }
-    if plain(&words).is_empty() {
+    // marks and brackets on their own are noise; emoji and other scripts are not
+    if !plain(&words).iter().any(|w| w.chars().any(|c| c.is_alphanumeric() || !c.is_ascii())) {
         return Cleaned::default();
     }
     if is_scratch_phrase(&words) {
         return Cleaned { text: String::new(), scratch_previous: true };
     }
 
-    // 1. Mid-utterance backtracking: keep only what follows the LAST "scratch that".
-    let mut start = 0;
-    for i in 0..words.len() {
-        if let Some(p) = SCRATCH_MID.iter().find(|p| starts_with_phrase(&words, i, p)) {
-            start = i + p.len();
-        }
-    }
+    // 1. Mid-utterance backtracking: keep only what follows the LAST "scratch that" said between pauses.
+    let start = (0..words.len()).rev().find(|&i| scratch_between_pauses(&words, i)).map_or(0, |i| i + 2);
     let mut words: Vec<String> = words[start..].to_vec();
     while words.first().map_or(false, |w| is_marker(w)) {
         words.remove(0);
@@ -301,54 +431,31 @@ pub fn clean(raw: &str, ctx: &Ctx) -> Cleaned {
     }
 
     // 2. Paused correction: drop the clause before the marker (back to the previous comma/period).
-    if paused_correction {
-        // "no, wait" arrives as ["no", ",", "wait"]: fold the pause into the phrase so it matches.
-        let mut folded: Vec<String> = Vec::with_capacity(words.len());
-        let mut k = 0;
-        while k < words.len() {
-            let is = |at: usize, word: &str| words.get(at).is_some_and(|x| x.eq_ignore_ascii_case(word));
-            let is_pair = |a: &str, b: &str| is(k, a) && words.get(k + 1).is_some_and(|x| is_marker(x)) && is(k + 2, b);
-            if is_pair("no", "wait") || is_pair("wait", "no") {
-                folded.push(words[k].clone());
-                folded.push(words[k + 2].clone());
-                k += 3;
-            } else if is(k, "sorry") && words.get(k + 1).is_some_and(|x| is_marker(x)) && is(k + 2, "i") && is(k + 3, "mean") {
-                folded.extend(["sorry".to_string(), "i".to_string(), "mean".to_string()]);
-                k += 4;
-            } else {
-                folded.push(words[k].clone());
-                k += 1;
-            }
-        }
-        words = folded;
-        let markers: &[&[&str]] = &[&["no", "wait"], &["wait", "no"], &["sorry", "i", "mean"]];
-        let mut i = 0;
-        while i < words.len() {
-            if let Some(p) = markers.iter().find(|p| starts_with_phrase(&words, i, p)) {
-                let mut from = i;
-                // skip the pause marker directly before the marker words ("bob, no wait")
-                while from > 0 && is_marker(&words[from - 1]) {
-                    from -= 1;
-                }
-                // walk back over the clause being corrected, stopping at an earlier boundary
-                while from > 0 && !is_marker(&words[from - 1]) && !words[from - 1].eq_ignore_ascii_case("comma") {
-                    from -= 1;
-                }
-                let mut tail_from = i + p.len();
-                while tail_from < words.len() && is_marker(&words[tail_from]) {
-                    tail_from += 1;
-                }
-                let head: Vec<String> = words[..from].to_vec();
-                let tail: Vec<String> = words[tail_from..].to_vec();
-                words = [head, tail].concat();
-                i = from;
-                continue;
-            }
+    let mut i = 0;
+    while i < words.len() {
+        let Some(mut tail_from) = correction_at(&words, i) else {
             i += 1;
+            continue;
+        };
+        let mut from = i;
+        // skip the pause marker directly before the marker words ("bob, no wait")
+        while from > 0 && is_marker(&words[from - 1]) {
+            from -= 1;
         }
-        if plain(&words).is_empty() {
-            return Cleaned::default();
+        // walk back over the clause being corrected, stopping at an earlier boundary
+        while from > 0 && !is_marker(&words[from - 1]) && !words[from - 1].eq_ignore_ascii_case("comma") {
+            from -= 1;
         }
+        while tail_from < words.len() && is_marker(&words[tail_from]) {
+            tail_from += 1;
+        }
+        let head: Vec<String> = words[..from].to_vec();
+        let tail: Vec<String> = words[tail_from..].to_vec();
+        words = [head, tail].concat();
+        i = from;
+    }
+    if plain(&words).is_empty() {
+        return Cleaned::default();
     }
 
     // 3. Words -> tokens (markers, fillers, spoken punctuation, numbers, dictionary).
@@ -360,14 +467,27 @@ pub fn clean(raw: &str, ctx: &Ctx) -> Cleaned {
             i += 1;
             continue;
         }
-        if let Some((tok, used)) = punctuation_at(&words, i) {
+        let asked_for = punctuation_at(&words, i).filter(|(tok, used)| !talked_about(&words, i, *used, tok));
+        if let Some((tok, used)) = asked_for {
             toks.push(tok);
             i += used;
             continue;
         }
         let w = words[i].as_str();
-        if FILLERS.contains(&w.to_lowercase().as_str()) {
+        if is_filler(&words, i) {
             i += 1;
+            continue;
+        }
+        if let Some((time, used, dotted)) = time_at(&words, i) {
+            toks.push(Tok::Word(time));
+            i += used;
+            // the last dot of "p.m." belongs to the abbreviation unless it also ends the sentence
+            if dotted
+                && words.get(i).is_some_and(|x| x == ".")
+                && words.get(i + 1).is_some_and(|x| is_marker(x) || x.starts_with(char::is_lowercase))
+            {
+                i += 1;
+            }
             continue;
         }
         if let Some((n, used)) = number_at(&words, i) {
@@ -388,11 +508,12 @@ pub fn clean(raw: &str, ctx: &Ctx) -> Cleaned {
                 continue;
             }
         }
+        let core = w.trim_matches(HUGGERS);
         let written = ctx
             .dictionary
             .iter()
-            .find(|(spoken, _)| spoken.eq_ignore_ascii_case(w))
-            .map(|(_, written)| written.clone())
+            .find(|(spoken, _)| !core.is_empty() && spoken.eq_ignore_ascii_case(core))
+            .map(|(_, written)| w.replacen(core, written, 1))
             .unwrap_or_else(|| w.to_string());
         toks.push(Tok::Word(written));
         i += 1;
@@ -412,7 +533,8 @@ pub fn clean(raw: &str, ctx: &Ctx) -> Cleaned {
                 let continuing = out.is_empty() && !ctx.at_sentence_start && !ctx.single_line;
                 let word = if continuing { without_opening_capital(word) } else { word.clone() };
                 out.push_str(&finish_word(&word, capitalise));
-                capitalise = false;
+                // a dash or an emoji at the start does not use up the capital of the first word
+                capitalise &= !word.chars().any(char::is_alphanumeric);
             }
             Tok::Punct(p) => {
                 // hugs the previous word; a stray one at the start or after other punctuation is dropped
@@ -510,9 +632,9 @@ fn finish_word(word: &str, capitalise: bool) -> String {
     ];
     let capitalise = capitalise || ALWAYS_CAPITAL.contains(&w.to_lowercase().as_str());
     if capitalise {
-        let mut c = w.chars();
-        if let Some(f) = c.next() {
-            w = f.to_uppercase().collect::<String>() + c.as_str();
+        // the first letter, past any opening quote or bracket; "3rd" keeps its small letters
+        if let Some((at, first)) = w.char_indices().find(|(_, c)| c.is_alphanumeric()) {
+            w.replace_range(at..at + first.len_utf8(), &first.to_uppercase().to_string());
         }
     }
     w
@@ -520,7 +642,8 @@ fn finish_word(word: &str, capitalise: bool) -> String {
 
 /// Does the inserted text end a sentence or line (the next utterance should start capitalised)?
 pub fn ends_sentence(inserted: &str) -> bool {
-    let t = inserted.trim_end_matches(' ');
+    // the sentence may close inside a quote or bracket: 'He said "go."'
+    let t = inserted.trim_end_matches(|c: char| c == ' ' || HUGGERS.contains(&c));
     t.is_empty() || t.ends_with(['.', '?', '!', '\n'])
 }
 
@@ -559,7 +682,7 @@ mod tests {
     fn spoken_commands_work_whatever_the_capitals() {
         assert!(clean("Scratch That.", &doc()).scratch_previous);
         assert_eq!(t("Dear Sam Comma New Line thanks Full Stop"), "Dear Sam,\nThanks.");
-        assert_eq!(t("Um, Meet at Five P M"), "Meet at 5 pm");
+        assert_eq!(t("Um, Meet at Five P M"), "Meet at 5:00 pm");
         assert_eq!(t("Meet Bob, No, Wait, Meet Alice"), "Meet Alice");
         assert_eq!(t("see you monday"), "See you Monday");
     }
@@ -635,8 +758,10 @@ mod tests {
 
     #[test]
     fn scratch_that_inside_an_utterance_drops_what_came_before_it() {
-        assert_eq!(t("meet me at five scratch that meet me at six"), "Meet me at six");
-        assert_eq!(t("hello world scratch that"), "");
+        assert_eq!(t("meet me at five, scratch that, meet me at six"), "Meet me at six");
+        assert_eq!(t("hello world. Scratch that."), "");
+        // without a pause the words are what was said: losing them would be worse than typing them
+        assert_eq!(t("meet me at five scratch that meet me at six"), "Meet me at five scratch that meet me at six");
     }
 
     #[test]
@@ -656,7 +781,7 @@ mod tests {
 
     #[test]
     fn numbers_become_digits_only_before_units() {
-        assert_eq!(t("meet at five p m"), "Meet at 5 pm");
+        assert_eq!(t("meet at five p m"), "Meet at 5:00 pm");
         assert_eq!(t("it grew twenty five percent"), "It grew 25%");
         assert_eq!(t("about forty dollars"), "About 40 dollars");
         assert_eq!(t("it costs one dollar"), "It costs 1 dollar");
@@ -665,6 +790,170 @@ mod tests {
         assert_eq!(t("two rupees"), "2 rupees");
         assert_eq!(t("i have five apples"), "I have five apples");
         assert_eq!(t("call at seven o'clock"), "Call at 7 o'clock");
+    }
+
+    #[test]
+    fn a_time_with_am_or_pm_is_written_with_a_colon_and_minutes() {
+        for (said, typed) in [
+            ("meet at 9 am", "Meet at 9:00 am"),
+            ("meet at 9 AM.", "Meet at 9:00 am."),
+            ("meet at 9am", "Meet at 9:00 am"),
+            ("meet at 9 30 pm", "Meet at 9:30 pm"),
+            ("meet at 9.30 pm", "Meet at 9:30 pm"),
+            ("meet at 9.30 PM.", "Meet at 9:30 pm."),
+            ("meet at 9.30pm", "Meet at 9:30 pm"),
+            ("meet at 9:30 pm", "Meet at 9:30 pm"),
+            ("meet at 9-30 pm", "Meet at 9:30 pm"),
+            ("meet at 930 PM", "Meet at 9:30 pm"),
+            ("meet at 1145 a m", "Meet at 11:45 am"),
+            ("meet at 09:05 am", "Meet at 9:05 am"),
+            ("meet at nine thirty pm", "Meet at 9:30 pm"),
+            ("meet at nine forty five a m", "Meet at 9:45 am"),
+            ("meet at nine oh five pm", "Meet at 9:05 pm"),
+            ("meet at twelve p m", "Meet at 12:00 pm"),
+            ("meet at 9 p.m.", "Meet at 9:00 pm."),
+            ("at 9 a.m. tomorrow", "At 9:00 am tomorrow"),
+            ("at 9.30 p.m., then leave", "At 9:30 pm, then leave"),
+            ("come at 9 a.m. Bring lunch.", "Come at 9:00 am. Bring lunch."),
+            ("at 9 am I have a meeting", "At 9:00 am I have a meeting"),
+            ("from 9 am to 5 30 pm", "From 9:00 am to 5:30 pm"),
+        ] {
+            assert_eq!(t(said), typed, "{said}");
+        }
+        assert_eq!(clean("call at 9.30 p.m.", &line()).text, "call at 9:30 pm");
+    }
+
+    #[test]
+    fn numbers_that_are_not_a_clock_time_are_left_alone() {
+        for (said, typed) in [
+            ("version 9.30 is out", "Version 9.30 is out"),
+            ("the score was 9 30", "The score was 9 30"),
+            ("it costs 500 pm", "It costs 500 pm"),
+            ("see item 13 pm", "See item 13 pm"),
+            ("it is 9.75 pm", "It is 9.75 pm"),
+            ("number 9 am I right", "Number 9 am I right"),
+            ("half past nine pm", "Half past 9 pm"),
+            ("quarter to 9 pm", "Quarter to 9 pm"),
+        ] {
+            assert_eq!(t(said), typed, "{said}");
+        }
+    }
+
+    #[test]
+    fn command_words_inside_an_ordinary_sentence_are_typed() {
+        for said in [
+            "please delete that file",
+            "can you delete that email for me",
+            "do not scratch that surface",
+            "I need to scratch that itch",
+            "the lightning will strike that tower",
+            "delete that, please",
+            "I want to scratch that, honestly",
+            "Look. Scratch that spot for me.",
+        ] {
+            let c = clean(said, &doc());
+            assert!(!c.scratch_previous, "{said}");
+            assert_eq!(c.text.to_lowercase(), said.to_lowercase(), "{said}");
+        }
+    }
+
+    #[test]
+    fn scratch_that_after_a_pause_still_drops_what_came_before() {
+        for said in [
+            "meet at five, scratch that, meet at six",
+            "Meet at five. Scratch that. Meet at six.",
+            "Scratch that, meet at six",
+        ] {
+            assert!(t(said).to_lowercase().starts_with("meet at six"), "{said}: {}", t(said));
+        }
+        assert_eq!(t("hello world, scratch that"), "");
+    }
+
+    #[test]
+    fn a_correction_needs_its_pauses() {
+        for said in [
+            "I said no, wait for me",
+            "please wait, no one is here yet",
+            "I am sorry I mean it",
+            "wait, no",
+            "I told him, no wait here",
+        ] {
+            assert_eq!(t(said).to_lowercase(), said.to_lowercase(), "{said}");
+        }
+        assert_eq!(t("send it to Bob, no, wait, send it to Alice"), "Send it to Alice");
+        assert_eq!(t("see you tomorrow, sorry I mean on friday"), "On Friday");
+    }
+
+    #[test]
+    fn punctuation_words_after_an_article_or_before_of_are_ordinary_words() {
+        for said in [
+            "the car came to a full stop",
+            "put a comma after the name",
+            "there is a question mark over the plan",
+            "there is a big question mark over it",
+            "we launched a new line of products",
+            "read the next line of the poem",
+            "start a new paragraph in your essay",
+            "that is a bullet point worth making",
+            "she added an exclamation mark",
+            "his new line of work",
+            "new line of products",
+        ] {
+            let mut want = said.to_string();
+            want[..1].make_ascii_uppercase();
+            assert_eq!(t(said), want, "{said}");
+        }
+        assert_eq!(t("send the report comma then call"), "Send the report, then call");
+        assert_eq!(t("thanks for the update full stop"), "Thanks for the update.");
+        assert_eq!(t("first line new paragraph second line"), "First line\n\nSecond line");
+    }
+
+    #[test]
+    fn units_and_capital_words_that_look_like_fillers_stay() {
+        assert_eq!(t("it is 5 mm thick"), "It is 5 mm thick");
+        assert_eq!(t("use a 12 mm bolt"), "Use a 12 mm bolt");
+        assert_eq!(t("the screen is five mm off"), "The screen is 5 mm off");
+        assert_eq!(t("take him to the ER now"), "Take him to the ER now");
+        assert_eq!(t("the MM college is closed"), "The MM college is closed");
+        assert_eq!(t("mm I agree"), "I agree");
+        assert_eq!(t("so er I think"), "So I think");
+        assert_eq!(t("Um... hello"), "Hello");
+    }
+
+    #[test]
+    fn what_the_engine_wrote_is_not_cut_off() {
+        for said in [
+            "It was (really) good",
+            "He said \"hello\" to me",
+            "He said \u{201C}hello\u{201D} to me",
+            "Wait - I am coming",
+            "Wait \u{2014} I am coming",
+            "So... what happened",
+            "It's 50% off, \u{1F600}",
+            "The 'best' one",
+            "These are James' keys",
+            "It is -5 degrees",
+            "Use [brackets] and {braces} here",
+            "\u{C28}\u{C3E}\u{C15}\u{C41} \u{C30}\u{C47}\u{C2A}\u{C41} \u{C15}\u{C3E}\u{C32}\u{C4D} \u{C1A}\u{C47}\u{C2F}\u{C3F}",
+            "\u{915}\u{932} \u{92B}\u{93C}\u{94B}\u{928} \u{915}\u{930}\u{928}\u{93E}",
+        ] {
+            assert_eq!(t(said), said, "{said}");
+        }
+        assert_eq!(t("\"hello\" she said"), "\"Hello\" she said");
+        assert_eq!(t("(maybe) later"), "(Maybe) later");
+        assert_eq!(t("- hello"), "- Hello");
+        assert_eq!(t("3rd floor"), "3rd floor");
+        for junk in ["'", "\"", "...", "-", "( )"] {
+            assert_eq!(t(junk), "", "{junk}");
+        }
+        assert!(ends_sentence("He said \"go.\""));
+        assert!(!ends_sentence("the \"best\""));
+    }
+
+    #[test]
+    fn the_dictionary_still_works_next_to_quotes_and_brackets() {
+        let ctx = Ctx { at_sentence_start: true, single_line: false, dictionary: vec![("zinc".into(), "Zync".into())] };
+        assert_eq!(clean("open (zinc) and \"zinc\"", &ctx).text, "Open (Zync) and \"Zync\"");
     }
 
     #[test]
