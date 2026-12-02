@@ -342,3 +342,44 @@ export function routineUse(r: RoutineRow): string {
 export function keyLabel(row: MemoryRow): string {
   return row.tier === "episode" ? "conversation" : row.key.replace(/_/g, " ");
 }
+
+/** A schedule the owner set (plan 210 P2), as `schedules_list` returns it. Days: 0 = Monday … 6 = Sunday. */
+export interface ScheduleView {
+  id: string;
+  trigger: string;
+  days: number[];
+  minute: number;
+  enabled: boolean;
+  known: boolean;
+  lastDate: string | null;
+  deliveredDate: string | null;
+}
+
+/** The one schedule the Memory page manages. */
+export const DIGEST_ID = "morning-digest";
+export const DIGEST_TRIGGER = "morning_digest";
+export const DIGEST_DEFAULT = { days: [0, 1, 2, 3, 4], minute: 9 * 60 };
+
+/** 540 → "09:00" (the value of a time input). */
+export function minuteToInput(min: number): string {
+  const m = Math.min(Math.max(Math.floor(min), 0), 1439);
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+}
+
+/** "09:30" → 570; anything else → null. */
+export function inputToMinute(v: string): number | null {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(v.trim());
+  if (!m) return null;
+  const h = Number(m[1]);
+  const mi = Number(m[2]);
+  return h <= 23 && mi <= 59 ? h * 60 + mi : null;
+}
+
+/** One line under the morning digest switch. */
+export function digestSummary(row: ScheduleView | undefined): string {
+  if (!row) return "Off. When on, NEXUS shows your day (calendar, builds that fail, mail that needs you) once, at the time you choose.";
+  if (!row.known) return "This schedule comes from a newer version of NEXUS, so it stays off here.";
+  const when = `${fmtDays(row.days)} at ${fmtTime(row.minute)}`;
+  if (!row.enabled) return `Off (${when}).`;
+  return `On: ${when}. If the laptop is asleep it still runs when you are back, up to four hours late.`;
+}
