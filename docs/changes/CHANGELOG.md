@@ -1,5 +1,9 @@
 # NEXUS — Changelog
 
+## 2026-12-02 — A heartbeat for schedules: the morning digest
+
+A new once-a-minute task runs schedules you set yourself (Command Hub, Memory, Morning Digest). The first kind shows today's calendar, failing builds and open mail once, at your time, on the days you pick; the day is written to disk before it is shown, so it never runs twice, and it waits out Focus Mode, meetings and your absence. Nothing from mail, WhatsApp, Telegram or any tool can set a schedule. Offline tests, 24 break checks and one quiet in-app run (taken, shown once, not repeated after a restart); sleeping laptops, meetings and the sound were not tried. [Record](225-heartbeat-and-morning-digest.md).
+
 ## 2026-12-02 — Phone commands limited; a waiting confirmation survives a restart
 
 A command from the paired Telegram phone now passes an allow list and the normal safety checks (no closing apps from the phone). A live-flow confirmation is kept in the encrypted store, is recorded as used before anything runs, comes back as a silent card after a restart, and an approved send that did not finish is reported and never repeated. Compound command records no longer hold your words. Offline tests and a quiet in-app run only; no real WhatsApp, Telegram or restart-with-a-card test. [Record](224-phone-gate-and-crash-safe-confirmations.md).
