@@ -1,5 +1,9 @@
 # NEXUS — Changelog
 
+## 2026-12-02 — Memory search: a small embedding model measured, not added
+
+A test-only spike ran a 23 MB sentence model through the `ort` already in the app: a question plus 100 facts takes about 2 ms, and loading costs about 55 to 70 MB; on the repository's own (optimistic) question sets it fixes one or two more questions than today's search and does not reduce answers to questions nothing is stored for. Nothing in the app changed; the final verdict waits for a question set the owner writes ([how](../testing/memory-recall/blind-set-howto.md)). [Record](226-memory-search-embedding-spike.md).
+
 ## 2026-12-02 — A heartbeat for schedules: the morning digest
 
 A new once-a-minute task runs schedules you set yourself (Command Hub, Memory, Morning Digest). The first kind shows today's calendar, failing builds and open mail once, at your time, on the days you pick; the day is written to disk before it is shown, so it never runs twice, and it waits out Focus Mode, meetings and your absence. Nothing from mail, WhatsApp, Telegram or any tool can set a schedule. Offline tests, 24 break checks and one quiet in-app run (taken, shown once, not repeated after a restart); sleeping laptops, meetings and the sound were not tried. [Record](225-heartbeat-and-morning-digest.md).

@@ -383,7 +383,7 @@ Build times seen: 33 min first (cold), then 18, 10, 9, 9 min for incremental bui
   keep it.
 - **Pull with local edits.** A fast-forward pull refuses when local edits touch files the pull changes; stash the tracked edits,
   pull, pop. Two untracked docs that now exist on GitHub were moved (not deleted) to
-  `A:\NEXUS\local-backup-before-pull-20261122`.
+  `A:\NEXUS\backups\2026-11-22-docs-before-pull` (moved there on 2026-12-02).
 
 ---
 
