@@ -9,6 +9,13 @@ import {
   fmtDays,
   fmtSlotTime,
   selftestSummary,
+  DIGEST_DEFAULT,
+  DIGEST_ID,
+  DIGEST_TRIGGER,
+  digestSummary,
+  inputToMinute,
+  minuteToInput,
+  type ScheduleView,
   describeCorrection,
   routineUse,
   type MailRow,
@@ -32,6 +39,7 @@ export function MemoryPage({ onFlagChanged }: { onFlagChanged?: (flag: MemoryFla
   const [rows, setRows] = useState<MemoryRow[]>([]);
   const [egress, setEgress] = useState<EgressEntry[]>([]);
   const [slots, setSlots] = useState<TimetableSlot[]>([]);
+  const [schedules, setSchedules] = useState<ScheduleView[]>([]);
   const [corrections, setCorrections] = useState<CorrectionRow[]>([]);
   const [routinesView, setRoutinesView] = useState<RoutinesView>({ routines: [], suggestion: null, limit: 30 });
   const [routineName, setRoutineName] = useState("");
@@ -48,7 +56,7 @@ export function MemoryPage({ onFlagChanged }: { onFlagChanged?: (flag: MemoryFla
 
   const load = useCallback(async () => {
     try {
-      const [s, r, e, t, m, ppl, keys, fixes, rv, pend] = await Promise.all([
+      const [s, r, e, t, m, ppl, keys, fixes, rv, pend, sched] = await Promise.all([
         invoke<MemoryStatus>("memcore_status"),
         invoke<MemoryRow[]>("memcore_list"),
         invoke<EgressEntry[]>("memcore_egress_log", { limit: 50 }),
@@ -59,6 +67,7 @@ export function MemoryPage({ onFlagChanged }: { onFlagChanged?: (flag: MemoryFla
         invoke<CorrectionRow[]>("memcore_corrections").catch(() => [] as CorrectionRow[]),
         invoke<RoutinesView>("memcore_routines").catch(() => ({ routines: [], suggestion: null, limit: 30 }) as RoutinesView),
         invoke<PendingRow[]>("memcore_pending").catch(() => [] as PendingRow[]),
+        invoke<ScheduleView[]>("schedules_list").catch(() => [] as ScheduleView[]),
       ]);
       setStatus(s);
       setRows(r);
@@ -69,6 +78,7 @@ export function MemoryPage({ onFlagChanged }: { onFlagChanged?: (flag: MemoryFla
       setCorrections(fixes);
       setRoutinesView(rv);
       setPending(pend);
+      setSchedules(sched);
       setHasRoutesKey(keys.some((k) => k.service === "google_maps" && k.has_key));
     } catch (e) {
       setError(String(e));
@@ -212,6 +222,35 @@ export function MemoryPage({ onFlagChanged }: { onFlagChanged?: (flag: MemoryFla
     try {
       await invoke("memcore_timetable_delete", { id });
       setConfirm(null);
+      await load();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const digest = schedules.find((s) => s.id === DIGEST_ID);
+
+  /** Save the morning digest as asked; only the owner's own clicks reach this. */
+  const saveDigest = async (next: { enabled: boolean; days: number[]; minute: number }) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await invoke("schedules_set", { id: DIGEST_ID, trigger: DIGEST_TRIGGER, ...next });
+      await load();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeDigest = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await invoke("schedules_remove", { id: DIGEST_ID });
       await load();
     } catch (e) {
       setError(String(e));
@@ -468,6 +507,59 @@ export function MemoryPage({ onFlagChanged }: { onFlagChanged?: (flag: MemoryFla
             checked={status.timetable}
             disabled={busy}
             onChange={(c) => setFlag("memcoreTimetable", c)}
+          />
+
+          {/* Morning digest (heartbeat schedule) */}
+          <SwitchCard
+            icon="☀️"
+            title="Morning Digest"
+            desc={digestSummary(digest)}
+            checked={!!digest?.enabled}
+            disabled={busy || (digest !== undefined && !digest.known)}
+            onChange={(on) =>
+              saveDigest({
+                enabled: on,
+                days: digest?.days.length ? digest.days : DIGEST_DEFAULT.days,
+                minute: digest?.minute ?? DIGEST_DEFAULT.minute,
+              })
+            }
+            extraAction={
+              digest && digest.known ? (
+                <div style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap", marginTop: 4 }}>
+                  <input
+                    className="hx-input"
+                    type="time"
+                    aria-label="Morning digest time"
+                    value={minuteToInput(digest.minute)}
+                    disabled={busy}
+                    onChange={(e) => {
+                      const minute = inputToMinute(e.target.value);
+                      if (minute !== null) void saveDigest({ enabled: digest.enabled, days: digest.days, minute });
+                    }}
+                  />
+                  {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((name, day) => (
+                    <button
+                      key={name}
+                      className={`hx-btn hx-btn--tiny${digest.days.includes(day) ? " hx-btn--primary" : ""}`}
+                      aria-pressed={digest.days.includes(day)}
+                      disabled={busy}
+                      onClick={() => {
+                        const days = digest.days.includes(day) ? digest.days.filter((d) => d !== day) : [...digest.days, day];
+                        // at least one day: with none the schedule would never run
+                        if (days.length > 0) void saveDigest({ enabled: digest.enabled, days, minute: digest.minute });
+                      }}
+                    >
+                      {name}
+                    </button>
+                  ))}
+                  {!digest.enabled && (
+                    <button className="hx-btn hx-btn--tiny hx-btn--danger-ghost" disabled={busy} onClick={removeDigest}>
+                      Remove
+                    </button>
+                  )}
+                </div>
+              ) : null
+            }
           />
 
           {/* Adaptive Macros */}

@@ -235,6 +235,21 @@ pub struct CheckpointRow {
     pub created: i64,
 }
 
+/// A schedule the owner set up (plan 210 P2). `last_date` is the local day whose occurrence was taken (written to disk
+/// before anything ran); `delivered_date` the day its result was shown.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScheduleRow {
+    pub id: String,
+    pub trigger_kind: String,
+    /// "0,1,2,3,4": 0 = Monday.
+    pub days: String,
+    /// Local minute of the day.
+    pub minute: u16,
+    pub enabled: bool,
+    pub last_date: Option<String>,
+    pub delivered_date: Option<String>,
+}
+
 pub const CHECKPOINT_PENDING: &str = "pending";
 /// The yes was given and the step may have run; never run it again.
 pub const CHECKPOINT_CLAIMED: &str = "claimed";
@@ -546,6 +561,85 @@ impl Store {
         n
     }
 
+    /// Written to disk: the sealed snapshot is replaced and synced, or (no key store) the database file itself holds it.
+    fn persisted(&self) -> bool {
+        !self.is_encrypted() || self.flush_durable()
+    }
+
+    /// Add a schedule or change its day, time and switch. The days already taken and delivered stay.
+    pub fn schedule_put(&self, row: &ScheduleRow) -> bool {
+        let done = self.conn.execute(
+            "INSERT INTO schedules(id, trigger_kind, days, minute, enabled)
+             VALUES(?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(id) DO UPDATE SET trigger_kind = ?2, days = ?3, minute = ?4, enabled = ?5",
+            params![row.id, row.trigger_kind, row.days, row.minute as i64, row.enabled as i64],
+        );
+        self.flush();
+        done.is_ok()
+    }
+
+    pub fn schedule_rows(&self) -> Vec<ScheduleRow> {
+        let Ok(mut stmt) = self
+            .conn
+            .prepare("SELECT id, trigger_kind, days, minute, enabled, last_date, delivered_date FROM schedules ORDER BY id")
+        else {
+            return Vec::new();
+        };
+        stmt.query_map([], |r| {
+            Ok(ScheduleRow {
+                id: r.get(0)?,
+                trigger_kind: r.get(1)?,
+                days: r.get(2)?,
+                minute: r.get::<_, i64>(3)?.clamp(0, 1439) as u16,
+                enabled: r.get::<_, i64>(4)? != 0,
+                last_date: r.get(5)?,
+                delivered_date: r.get(6)?,
+            })
+        })
+        .map(|rows| rows.filter_map(Result::ok).collect())
+        .unwrap_or_default()
+    }
+
+    pub fn schedule_remove(&self, id: &str) -> bool {
+        let n = self.conn.execute("DELETE FROM schedules WHERE id = ?1", params![id]).unwrap_or(0);
+        self.flush();
+        n > 0
+    }
+
+    /// Take the occurrence of local day `date` (`YYYY-MM-DD`). `true` only when this call took it AND it is on disk:
+    /// the caller runs the occurrence after this returns, so a crash later cannot run it a second time. A day that is
+    /// not later than the last one taken (the same day, or the clock moved back) is refused.
+    pub fn schedule_claim(&self, id: &str, date: &str) -> bool {
+        let before: Option<Option<String>> =
+            self.conn.query_row("SELECT last_date FROM schedules WHERE id = ?1", params![id], |r| r.get(0)).ok();
+        let Some(before) = before else { return false };
+        let changed = self
+            .conn
+            .execute(
+                "UPDATE schedules SET last_date = ?1 WHERE id = ?2 AND (last_date IS NULL OR last_date < ?1)",
+                params![date, id],
+            )
+            .unwrap_or(0);
+        if changed != 1 {
+            return false;
+        }
+        if self.persisted() {
+            return true;
+        }
+        // not on disk: the file still says "not taken", so memory says the same and a later tick may try again
+        let _ = self.conn.execute("UPDATE schedules SET last_date = ?1 WHERE id = ?2", params![before, id]);
+        false
+    }
+
+    /// The result of `date`'s occurrence was shown. Only for a day that was taken.
+    pub fn schedule_mark_delivered(&self, id: &str, date: &str) -> bool {
+        let n = self
+            .conn
+            .execute("UPDATE schedules SET delivered_date = ?1 WHERE id = ?2 AND last_date = ?1", params![date, id])
+            .unwrap_or(0);
+        n == 1 && self.persisted()
+    }
+
     /// Run several mutations and persist once.
     pub fn batch<T>(&self, f: impl FnOnce(&Self) -> T) -> T {
         self.defer.set(true);
@@ -666,6 +760,14 @@ impl Store {
                run_json TEXT NOT NULL,
                created INTEGER NOT NULL,
                updated INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS schedules(
+               id TEXT PRIMARY KEY,
+               trigger_kind TEXT NOT NULL,
+               days TEXT NOT NULL,
+               minute INTEGER NOT NULL,
+               enabled INTEGER NOT NULL,
+               last_date TEXT,
+               delivered_date TEXT);
              CREATE TABLE IF NOT EXISTS notify_events(
                event_id TEXT PRIMARY KEY,
                json TEXT NOT NULL,
@@ -788,7 +890,7 @@ impl Store {
             .query_row("SELECT COUNT(*) FROM records", [], |r| r.get(0))
             .unwrap_or(0);
         let _ = self.conn.execute_batch(
-            "DELETE FROM records; DELETE FROM records_fts; DELETE FROM audit; DELETE FROM egress; DELETE FROM corrections; DELETE FROM command_log; DELETE FROM routines; DELETE FROM routine_offers; DELETE FROM pending; DELETE FROM review_rejected; DELETE FROM entity_state; DELETE FROM notify_events; DELETE FROM flow_checkpoints; DELETE FROM action_leases WHERE status != 'active';
+            "DELETE FROM records; DELETE FROM records_fts; DELETE FROM audit; DELETE FROM egress; DELETE FROM corrections; DELETE FROM command_log; DELETE FROM routines; DELETE FROM routine_offers; DELETE FROM pending; DELETE FROM review_rejected; DELETE FROM entity_state; DELETE FROM notify_events; DELETE FROM flow_checkpoints; DELETE FROM schedules; DELETE FROM action_leases WHERE status != 'active';
              DELETE FROM meta WHERE k != 'schema_version';",
         );
         self.audit(now, "wipe", "", "", "", "", actor);
@@ -2410,6 +2512,68 @@ mod checkpoint_tests {
         assert_eq!(left, vec!["owed".to_string()]);
         let total: i64 = s.conn.query_row("SELECT COUNT(*) FROM action_leases", [], |r| r.get(0)).unwrap();
         assert_eq!(total, 1);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    fn schedule(id: &str) -> ScheduleRow {
+        ScheduleRow { id: id.into(), trigger_kind: "morning_digest".into(), days: "0,1,2,3,4".into(), minute: 540, enabled: true, last_date: None, delivered_date: None }
+    }
+
+    #[test]
+    fn a_day_is_taken_once_and_never_taken_back_by_an_earlier_date() {
+        let d = dir("sched_claim");
+        let s = open(&d);
+        assert!(!s.schedule_claim("ghost", "2026-12-02"), "no such schedule");
+        assert!(s.schedule_put(&schedule("a")));
+        assert!(s.schedule_claim("a", "2026-12-02"));
+        assert!(!s.schedule_claim("a", "2026-12-02"), "the same day");
+        assert!(!s.schedule_claim("a", "2026-12-01"), "the clock moved back");
+        assert!(s.schedule_claim("a", "2026-12-03"), "a later day");
+        drop(s);
+        assert_eq!(open(&d).schedule_rows()[0].last_date.as_deref(), Some("2026-12-03"), "and it is on disk");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_claim_that_cannot_reach_the_disk_is_refused_and_leaves_the_day_free() {
+        let d = dir("sched_disk");
+        let s = open(&d);
+        assert!(s.schedule_put(&schedule("a")));
+        let bytes = block(&d);
+        assert!(!s.schedule_claim("a", "2026-12-02"));
+        assert_eq!(s.schedule_rows()[0].last_date, None, "memory says the same as the file");
+        unblock(&d, bytes);
+        assert!(s.schedule_claim("a", "2026-12-02"), "so the next beat can take it");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_change_keeps_the_days_already_taken_and_delivery_needs_a_taken_day() {
+        let s = Store::open_in_memory().unwrap();
+        assert!(s.schedule_put(&schedule("a")));
+        assert!(!s.schedule_mark_delivered("a", "2026-12-02"), "not taken yet");
+        assert!(s.schedule_claim("a", "2026-12-02"), "a store with no key keeps its own file and takes the day");
+        assert!(!s.schedule_mark_delivered("a", "2026-12-01"), "another day");
+        assert!(s.schedule_mark_delivered("a", "2026-12-02"));
+        let mut edited = schedule("a");
+        edited.minute = 600;
+        edited.enabled = false;
+        assert!(s.schedule_put(&edited));
+        let r = &s.schedule_rows()[0];
+        assert_eq!((r.minute, r.enabled), (600, false));
+        assert_eq!((r.last_date.as_deref(), r.delivered_date.as_deref()), (Some("2026-12-02"), Some("2026-12-02")));
+        assert!(s.schedule_remove("a") && s.schedule_rows().is_empty());
+        assert!(!s.schedule_remove("a"));
+    }
+
+    #[test]
+    fn forget_everything_erases_the_schedules() {
+        let d = dir("sched_wipe");
+        let s = open(&d);
+        assert!(s.schedule_put(&schedule("a")));
+        s.wipe("user", NOW);
+        drop(s);
+        assert!(open(&d).schedule_rows().is_empty());
         let _ = std::fs::remove_dir_all(&d);
     }
 }

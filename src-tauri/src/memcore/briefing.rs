@@ -134,7 +134,7 @@ pub struct Briefing {
     pub offers_restore: bool,
 }
 
-fn clip(s: &str, max: usize) -> String {
+pub(crate) fn clip(s: &str, max: usize) -> String {
     let t = s.trim();
     if t.chars().count() <= max {
         return t.to_string();
@@ -143,7 +143,7 @@ fn clip(s: &str, max: usize) -> String {
     format!("{}…", cut.trim_end())
 }
 
-fn md_escape(s: &str) -> String {
+pub(crate) fn md_escape(s: &str) -> String {
     s.chars()
         .flat_map(|c| {
             if matches!(c, '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '#' | '|') {
@@ -663,6 +663,28 @@ fn alert_mail_keys(alert_id: &str) -> Vec<String> {
     }
 }
 
+/// Every open mail item: watched threads and the important mail the inbox watcher filed, cleaned for speech.
+fn open_mail(dir: &std::path::Path, now: i64) -> Vec<MailItem> {
+    let names = SelfNames::load(dir);
+    let mut mail: Vec<MailItem> = crate::memory::load_mail_watches(dir)
+        .into_iter()
+        .filter(|w| w.status == crate::google::types::WatchStatus::Active)
+        .map(|w| {
+            let key = Some(watch_key(&w));
+            MailItem { sender: w.sender, subject: w.subject, deadline: w.initial_deadline_raw, category: None, explain: None, key }
+        })
+        .collect();
+    mail.extend(important_mail_with(dir, now, &names));
+    scrub_mail(mail, &names)
+}
+
+/// The open mail the owner has not been told about yet: the same pool and the same "already told" book as the boot
+/// briefing, so one item is never told twice.
+pub(crate) fn untold_open_mail(dir: &std::path::Path) -> Vec<MailItem> {
+    let told = super::with_store(dir, load_told).unwrap_or_default();
+    untold(open_mail(dir, chrono::Utc::now().timestamp()), &told)
+}
+
 fn gather<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     dir: &std::path::Path,
@@ -675,17 +697,7 @@ fn gather<R: tauri::Runtime>(
 ) -> Input {
     use chrono::Timelike;
     let now = chrono::Utc::now().timestamp();
-    let names = SelfNames::load(dir);
-    let mut mail: Vec<MailItem> = crate::memory::load_mail_watches(dir)
-        .into_iter()
-        .filter(|w| w.status == crate::google::types::WatchStatus::Active)
-        .map(|w| {
-            let key = Some(watch_key(&w));
-            MailItem { sender: w.sender, subject: w.subject, deadline: w.initial_deadline_raw, category: None, explain: None, key }
-        })
-        .collect();
-    mail.extend(important_mail_with(dir, now, &names));
-    let mail = scrub_mail(mail, &names);
+    let mail = open_mail(dir, now);
     Input {
         now,
         hour: chrono::Local::now().hour(),
@@ -721,7 +733,7 @@ pub fn session_offer(dir: &std::path::Path, now: i64) -> Option<SessionOffer> {
 }
 
 /// Today's calendar for the briefing, best effort (never blocks it for long).
-async fn today_events() -> Vec<AgendaItem> {
+pub(crate) async fn today_events() -> Vec<AgendaItem> {
     match tokio::time::timeout(std::time::Duration::from_secs(5), super::google_io::agenda_for(0)).await {
         Ok(Ok(items)) => items,
         _ => vec![],
