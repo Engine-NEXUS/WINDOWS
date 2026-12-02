@@ -46,6 +46,8 @@ pub mod synonyms;
 pub mod timetable;
 pub mod timetable_io;
 pub mod wa;
+#[cfg(test)]
+mod embed_spike;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -936,7 +938,7 @@ mod tests {
 }
 
 #[cfg(test)]
-mod recall_baseline {
+pub(super) mod recall_baseline {
     //! Memory v2 plan, phases M0/M1: a fixed measurement of how well recall works, so every change
     //! (profile, synonyms, later aliases or embeddings) is judged against numbers instead of feel.
     //!
@@ -946,7 +948,7 @@ mod recall_baseline {
     use super::*;
     use std::time::Instant;
 
-    const FACTS: &[(&str, &str)] = &[
+    pub(super) const FACTS: &[(&str, &str)] = &[
         // targets
         ("dog_name", "Bruno"),
         ("employer", "Acme Corp"),
@@ -992,7 +994,7 @@ mod recall_baseline {
     ];
 
     /// (question, expected key, is_paraphrase)
-    const QUESTIONS: &[(&str, &str, bool)] = &[
+    pub(super) const QUESTIONS: &[(&str, &str, bool)] = &[
         ("what is my dog's name", "dog_name", false),
         ("what do I call my pet", "dog_name", true),
         ("who is my employer", "employer", false),
@@ -1038,7 +1040,7 @@ mod recall_baseline {
     /// Written BEFORE the synonym families were built and not used to tune them: different wording from
     /// `QUESTIONS`. Some are expected to stay unanswered - that is the honest part of the measurement.
     /// (Same author as the families, so this is a smaller bias than tuning on the dev set, not none.)
-    const HELD_OUT: &[(&str, &str)] = &[
+    pub(super) const HELD_OUT: &[(&str, &str)] = &[
         ("what is the name of my puppy", "dog_name"),
         ("which firm pays me", "employer"),
         ("what company am I employed by", "employer"),
@@ -1162,5 +1164,68 @@ mod recall_baseline {
         assert!(with >= without, "the profile must never hide a fact");
         assert!(max_chars <= 2600, "pack over budget: {max_chars}");
         assert!(p95 < 100_000, "context_pack p95 {p95} us is far slower than expected (debug build)");
+    }
+
+    /// Plan 210 P3, step 3.0: the same measurement on a set the OWNER wrote. The file stays outside the repository
+    /// (it holds personal facts); point `NEXUS_RECALL_SET` at it. Format: see docs/testing/memory-recall/blind-set-howto.md.
+    /// Run in a release build for real timings:
+    /// `NEXUS_RECALL_SET=<file> cargo test --release --lib --features custom-protocol,admin-brain -- blind_set --ignored --nocapture`
+    #[test]
+    #[ignore = "needs the owner's private set (NEXUS_RECALL_SET)"]
+    fn blind_set() {
+        let path = std::env::var("NEXUS_RECALL_SET").expect("set NEXUS_RECALL_SET to the blind set file");
+        let doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("read the set")).expect("the set is JSON");
+        let facts: Vec<(String, String)> = doc["facts"]
+            .as_array()
+            .expect("facts")
+            .iter()
+            .map(|f| (f[0].as_str().expect("fact key").to_string(), f[1].as_str().expect("fact value").to_string()))
+            .collect();
+        let d = tmpdir("blind");
+        for (k, v) in &facts {
+            mirror_core_fact(&d, k, v);
+        }
+        let (mut asked, mut hit1, mut hit3, mut pack_hits) = (0usize, 0usize, 0usize, 0usize);
+        let (mut nothing, mut false_hits) = (0usize, 0usize);
+        let mut micros: Vec<u128> = vec![];
+        let mut misses: Vec<String> = vec![];
+        for item in doc["questions"].as_array().expect("questions") {
+            let q = item["q"].as_str().expect("question text");
+            let found = recall(&d, q, 3).expect("memcore");
+            let t = Instant::now();
+            let pack = context_pack_with(&d, q, 2600, true).unwrap_or_default();
+            micros.push(t.elapsed().as_micros());
+            match item["expect"].as_str() {
+                Some(key) => {
+                    asked += 1;
+                    let rank = found.iter().position(|(k, _)| k == key);
+                    hit1 += (rank == Some(0)) as usize;
+                    hit3 += rank.is_some() as usize;
+                    pack_hits += present(&pack, key) as usize;
+                    if rank.is_none() {
+                        misses.push(format!("{q} -> {key}"));
+                    }
+                }
+                None => {
+                    nothing += 1;
+                    if !found.is_empty() {
+                        false_hits += 1;
+                        misses.push(format!("{q} [should find nothing] -> {}", found.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>().join(", ")));
+                    }
+                }
+            }
+        }
+        micros.sort_unstable();
+        let p50 = micros.get(micros.len() / 2).copied().unwrap_or(0);
+        let p95 = micros.get((micros.len() * 95) / 100).copied().unwrap_or(0);
+        println!("BLIND SET ({} facts, {asked} questions with an answer, {nothing} with none)", facts.len());
+        println!("  answer first (hit@1):        {hit1}/{asked}");
+        println!("  answer in the first 3:       {hit3}/{asked}");
+        println!("  answer in the cloud pack:    {pack_hits}/{asked}");
+        println!("  found something when nothing exists: {false_hits}/{nothing}");
+        println!("  context_pack: p50 {p50} us, p95 {p95} us");
+        for m in &misses {
+            println!("  MISS {m}");
+        }
     }
 }
