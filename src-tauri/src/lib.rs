@@ -66,6 +66,7 @@ pub(crate) mod reverse_engineer;
 pub(crate) mod tts_kokoro;
 #[cfg(not(target_os = "linux"))]
 mod hotkey;
+mod heartbeat;
 mod typing;
 // wakeword-oww (default): openWakeWord via tract-onnx (pure Rust, no C++ deps)
 #[cfg(feature = "wakeword-oww")]
@@ -992,6 +993,7 @@ pub fn run() {
             memcore::review::start_reviewer(app.handle().clone()); // optional, default off: suggests profile facts for approval
             notify_hub::restore_ledger(&app.handle().clone());
             memcore::scheduler::start(app.handle().clone()); // timetable slot reminders
+            heartbeat::start(app.handle().clone()); // the owner's schedules (morning digest), one beat a minute
             flows::live::restore_after_start(app.handle().clone()); // a confirmation that waited through a restart
             memcore::mailwatch::start(app.handle().clone()); // Gmail history.list watcher (idle until Google is connected)
             memcore::github_watch::start(app.handle().clone()); // GitHub Actions watcher (idle until GitHub token present)
@@ -1431,6 +1433,9 @@ pub fn run() {
             commands::offer_pending,
             commands::memcore_timetable,
             commands::memcore_timetable_delete,
+            heartbeat::schedules_list,
+            heartbeat::schedules_set,
+            heartbeat::schedules_remove,
             commands::memcore_mail_list,
             commands::memcore_mail_mute,
             commands::memcore_people,
