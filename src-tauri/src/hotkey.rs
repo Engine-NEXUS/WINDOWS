@@ -227,6 +227,11 @@ fn dispatch_pressed<R: Runtime>(handle: AppHandle<R>, hk: &str, wake_source: &st
                 tracing::info!("hotkey: Groq cloud STT configured, skipping local sidecar pre-start (saves RAM)");
             }
 
+            // Warm wake audio + cloud pools while the user speaks (rate-limited, non-blocking).
+            crate::wake_cue::prewarm();
+            crate::router::warm_on_wake(&handle);
+            crate::stt::prewarm(&handle);
+
             // "I heard you" sound (skipped in meetings / when switched off), then capture.
             crate::wake_cue::play_for_wake(&handle);
 

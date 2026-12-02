@@ -727,13 +727,13 @@ export async function initOrchestratorListener(): Promise<void> {
         }
         if (ev.text) {
           store.setState("speaking");
-          store.addAssistantMessage(ev.text);
           // Deadline guard: a dynamic‑ack synth that never starts playing
           // must fall back to a pre-rendered stock line (≤2 s, guaranteed).
           const ackText = ev.text;
           const ackReq = ev.request_id;
           const ackCenter = ev.source_center;
           deferredAck.schedule(() => {
+            store.addAssistantMessage(ackText);
             armAckDeadlineGuard(ackReq, ackCenter);
             void speak(ackText, undefined, { requestId: ackReq, sourceCenter: ackCenter, kind: "ack" });
             // Hide the orb after TTS actually finishes (if not in ghost

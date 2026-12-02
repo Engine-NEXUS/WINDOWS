@@ -82,22 +82,22 @@ first line period new line second line	First line.\nSecond line	multi
 open quote hello comma world exclamation mark close quote	"Hello, world!"	multi
 bullet point start here	- Start here	multi
 
-# --- 4. Scratch that inside utterance (15 pairs) ---
-meet me at five scratch that meet me at six	Meet me at six	multi
-send to john delete that send to mary	Send to mary	multi
-call tomorrow strike that call today	Call today	multi
-the price is ten scratch that twenty dollars	20 dollars	multi
-we should go north delete that head south	Head south	multi
-arriving monday strike that arriving tuesday	Arriving Tuesday	multi
-first draft scratch that second draft delete that final draft	Final draft	multi
-good morning scratch that good evening everyone	Good evening everyone	multi
-please cancel scratch that please confirm the order	Please confirm the order	multi
-meet at two delete that three p m	3 pm	multi
-turn left scratch that turn right	Turn right	multi
-hello world scratch that		multi
-start the engine delete that		multi
-it was blue strike that it was red	It was red	multi
-send email to alice scratch that send message to bob	Send message to bob	multi
+# --- 4. Scratch that between pauses, and the same words in ordinary speech (15 pairs) ---
+meet me at five, scratch that, meet me at six	Meet me at six	multi
+send to john delete that send to mary	Send to john delete that send to mary	multi
+call tomorrow strike that call today	Call tomorrow strike that call today	multi
+the price is ten, scratch that, twenty dollars	20 dollars	multi
+we should go north delete that head south	We should go north delete that head south	multi
+arriving monday strike that arriving tuesday	Arriving Monday strike that arriving Tuesday	multi
+first draft, scratch that, second draft, scratch that, final draft	Final draft	multi
+good morning. Scratch that. Good evening everyone	Good evening everyone	multi
+please cancel, scratch that, please confirm the order	Please confirm the order	multi
+meet at two, scratch that, three p m	3:00 pm	multi
+turn left, scratch that, turn right	Turn right	multi
+hello world, scratch that		multi
+i need to scratch that itch	I need to scratch that itch	multi
+it was blue strike that it was red	It was blue strike that it was red	multi
+send email to alice, scratch that, send message to bob	Send message to bob	multi
 
 # --- 5. Paused corrections and non-corrections (15 pairs) ---
 send it to bob, no, wait, send it to alice	Send it to alice	multi
@@ -117,10 +117,10 @@ i am sorry that happened	I am sorry that happened	multi
 he did not mean that	He did not mean that	multi
 
 # --- 6. Numbers, times, percentages, units, currency (20 pairs) ---
-meet at five p m	Meet at 5 pm	multi
-wake up at seven a m	Wake up at 7 am	multi
-call at six pm	Call at 6 pm	multi
-flight departs at eight am	Flight departs at 8 am	multi
+meet at five p m	Meet at 5:00 pm	multi
+wake up at seven a m	Wake up at 7:00 am	multi
+call at six pm	Call at 6:00 pm	multi
+flight departs at eight am	Flight departs at 8:00 am	multi
 it grew twenty five percent	It grew 25%	multi
 discount of fifty percent	Discount of 50%	multi
 interest rate of three percent	Interest rate of 3%	multi
@@ -170,7 +170,7 @@ i want to buy shoes.	I want to buy shoes	oneline
 i'm looking for a book.	I'm looking for a book	oneline
 query one. query two.	query one. Query two	oneline
 simple search query	simple search query	oneline
-nexus scratch that settings page.	settings page	oneline
+nexus scratch that, settings page.	settings page	oneline
 
 # --- 9. Dictionary replacements (6 pairs) ---
 open the zinc repo	Open the Zync repo	dict

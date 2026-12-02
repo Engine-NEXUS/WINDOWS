@@ -85,11 +85,10 @@ impl Provider {
 /// dropped Llama from the free plan — free tier is now gpt-oss + Qwen.
 /// Cerebras narrowed to gpt-oss-120b/GLM and moved free to a card trial.
 /// Multiple Groq IDs are tried in order (quota multiplies across models;
-/// 404s fall through harmlessly).
+/// `qwen/qwen3-32b` was retired and returned 404 from Groq `/models`).
 const GROQ_MODELS: &[&str] = &[
     "openai/gpt-oss-120b",
     "openai/gpt-oss-20b",
-    "qwen/qwen3-32b",
 ];
 const GEMINI_MODEL: &str = "gemini-flash-lite-latest";
 const CEREBRAS_MODEL: &str = "gpt-oss-120b";
@@ -1200,10 +1199,10 @@ mod tests {
 
     #[test]
     fn test_missing_models_detects_dead_ids() {
-        let menu = r#"{"data": [{"id": "openai/gpt-oss-120b"}, {"id": "qwen/qwen3-32b"}]}"#;
+        let menu = r#"{"data": [{"id": "openai/gpt-oss-120b"}]}"#;
         let missing = missing_models(menu, GROQ_MODELS);
         assert_eq!(missing, vec!["openai/gpt-oss-20b".to_string()]);
-        let full = r#"{"data": [{"id": "openai/gpt-oss-120b"}, {"id": "openai/gpt-oss-20b"}, {"id": "qwen/qwen3-32b"}]}"#;
+        let full = r#"{"data": [{"id": "openai/gpt-oss-120b"}, {"id": "openai/gpt-oss-20b"}]}"#;
         assert!(missing_models(full, GROQ_MODELS).is_empty());
     }
 

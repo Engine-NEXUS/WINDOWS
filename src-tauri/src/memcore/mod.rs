@@ -85,6 +85,13 @@ pub fn enabled(app_data_dir: &Path) -> bool {
     flag(app_data_dir, "memcore", true)
 }
 
+/// A restart in a test: drop the cached store so the next use reads the file again.
+#[cfg(test)]
+pub(crate) fn forget_cached_store(app_data_dir: &Path) {
+    let key = std::fs::canonicalize(app_data_dir).unwrap_or_else(|_| app_data_dir.to_path_buf());
+    STORES.lock().remove(&key);
+}
+
 /// Run `f` against this app-data dir's store (opened + migrated on first
 /// use). `None` when disabled or the database cannot be opened — callers
 /// then use the legacy path.

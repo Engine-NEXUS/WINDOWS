@@ -9,8 +9,13 @@
 //! flow itself never leaves Rust: it waits in `PENDING` under that token. `orchestrator_mcp_confirm` hands a
 //! `nexus-flow` payload to `resume`, which takes the flow out of the map (so a second "yes" finds nothing and
 //! cannot send twice) and refuses anything older than ten minutes. A "no" discards it.
+//!
+//! The waiting flow is also kept in the encrypted memory store (plan 210 P1), so a restart does not lose it. The
+//! store's row decides who may run it: the claim is written to disk before the first step runs. After a restart a
+//! waiting flow comes back as a silent card to click; one that was already approved is only reported, never rerun.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -18,8 +23,8 @@ use std::time::{Duration, Instant};
 use once_cell::sync::Lazy;
 use tauri::{AppHandle, Manager, Runtime};
 
-use super::{builtin, FlowRun, Next, Route, Value};
-use crate::memcore::store::Trust;
+use super::{builtin, FlowRun, Next, Route, SavedRun, Value};
+use crate::memcore::store::{CheckpointRow, Claim, Trust, CHECKPOINT_PENDING};
 use crate::orchestrator::{self, OrchestratorEvent, ProcessResult, Subsystem};
 use crate::voice_profile::TurnOwnership;
 
@@ -34,52 +39,211 @@ const PENDING_TTL: Duration = Duration::from_secs(600);
 struct Pending {
     run: FlowRun,
     created: Instant,
+    /// The app data folder whose store holds this flow; `None` = only memory holds it.
+    store: Option<PathBuf>,
 }
 
 static PENDING: Lazy<Mutex<HashMap<String, Pending>>> = Lazy::new(|| Mutex::new(HashMap::new()));
 
+/// Tokens made by this run. The start-up recovery is about earlier runs only: it must not touch a flow started in
+/// the seconds before it, least of all one that is sending right now.
+static OWN: Lazy<Mutex<HashSet<String>>> = Lazy::new(|| Mutex::new(HashSet::new()));
+
 enum Taken {
-    Ready(FlowRun),
+    /// Run it; the second part is the folder whose store must hear how it ended.
+    Ready(FlowRun, Option<PathBuf>),
     Expired,
     /// Unknown, already used, or discarded: the caller stays silent (a double click must not talk over "Sent").
     Unknown,
+    /// The yes could not be recorded, so nothing was done.
+    NotSafe,
 }
 
-fn new_nonce() -> String {
+/// 128 random bits. `None` when the system cannot give them: a guessable token is worse than no confirmation.
+fn new_nonce() -> Option<String> {
     use ring::rand::{SecureRandom, SystemRandom};
     let mut bytes = [0u8; 16];
-    if SystemRandom::new().fill(&mut bytes).is_err() {
-        let n = chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0);
-        bytes[..8].copy_from_slice(&n.to_le_bytes());
-    }
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    SystemRandom::new().fill(&mut bytes).ok()?;
+    Some(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-fn stash_at(run: FlowRun, created: Instant) -> String {
-    let nonce = new_nonce();
+fn unix_now() -> i64 {
+    chrono::Utc::now().timestamp()
+}
+
+/// Write the waiting run to the store. `false`: it lives in memory only (memory off, no encryption, or no disk).
+fn persist(dir: &Path, nonce: &str, run: &FlowRun) -> bool {
+    let saved = run.save();
+    let Ok(run_json) = serde_json::to_string(&saved) else { return false };
+    let row = CheckpointRow {
+        nonce: nonce.to_string(),
+        flow_id: saved.flow_id().to_string(),
+        flow_hash: saved.flow_hash().to_string(),
+        state: CHECKPOINT_PENDING.to_string(),
+        run_json,
+        created: unix_now(),
+    };
+    crate::memcore::with_store(dir, |s| s.checkpoint_put(&row)).unwrap_or(false)
+}
+
+fn stash_at(dir: Option<&Path>, run: FlowRun, created: Instant) -> Option<String> {
+    let nonce = new_nonce()?;
+    OWN.lock().unwrap_or_else(|e| e.into_inner()).insert(nonce.clone());
+    let store = dir.filter(|d| persist(d, &nonce, &run)).map(Path::to_path_buf);
     let mut g = PENDING.lock().unwrap_or_else(|e| e.into_inner());
     g.retain(|_, p| p.created.elapsed() <= PENDING_TTL);
-    g.insert(nonce.clone(), Pending { run, created });
-    nonce
+    g.insert(nonce.clone(), Pending { run, created, store });
+    Some(nonce)
 }
 
-fn stash(run: FlowRun) -> String {
-    stash_at(run, Instant::now())
+fn stash(dir: Option<&Path>, run: FlowRun) -> Option<String> {
+    stash_at(dir, run, Instant::now())
 }
 
-/// Take a paused flow out of the map. A token works once.
+/// Take a paused flow. A token works once: for a stored flow the store's claim decides, and it is on disk before
+/// `Ready` comes back.
 fn take(nonce: &str) -> Taken {
+    // the lock is held across the claim, so two answers arriving together cannot both get it
     let mut g = PENDING.lock().unwrap_or_else(|e| e.into_inner());
-    match g.remove(nonce) {
-        None => Taken::Unknown,
-        Some(p) if p.created.elapsed() > PENDING_TTL => Taken::Expired,
-        Some(p) => Taken::Ready(p.run),
+    let Some(p) = g.remove(nonce) else { return Taken::Unknown };
+    let Some(dir) = p.store.clone() else {
+        return if p.created.elapsed() > PENDING_TTL { Taken::Expired } else { Taken::Ready(p.run, None) };
+    };
+    match crate::memcore::with_store(&dir, |s| s.checkpoint_claim(nonce, unix_now(), PENDING_TTL.as_secs() as i64)) {
+        Some(Claim::Claimed(_)) => Taken::Ready(p.run, Some(dir)),
+        Some(Claim::Expired) => Taken::Expired,
+        // already claimed, or erased ("forget everything")
+        Some(Claim::NotPending | Claim::Unknown) => Taken::Unknown,
+        Some(Claim::NotDurable) | None => {
+            g.insert(nonce.to_string(), p);
+            Taken::NotSafe
+        }
+    }
+}
+
+/// Tell the store how a claimed flow ended. A send without a clear answer is kept to be mentioned after a restart.
+fn settle(dir: &Path, nonce: &str, unclear: bool) {
+    let written = crate::memcore::with_store(dir, |s| {
+        if unclear {
+            s.checkpoint_mark_unconfirmed(nonce, unix_now())
+        } else {
+            s.checkpoint_delete(nonce)
+        }
+    });
+    if written != Some(true) {
+        tracing::warn!("[FLOW] the checkpoint could not be updated; after a restart it is reported as unclear");
     }
 }
 
 /// The user said no (or the card was dismissed): forget the paused flow.
 pub(crate) fn discard(nonce: &str) {
-    PENDING.lock().unwrap_or_else(|e| e.into_inner()).remove(nonce);
+    let removed = PENDING.lock().unwrap_or_else(|e| e.into_inner()).remove(nonce);
+    if let Some(dir) = removed.and_then(|p| p.store) {
+        if crate::memcore::with_store(&dir, |s| s.checkpoint_delete(nonce)) != Some(true) {
+            tracing::warn!("[FLOW] the refused confirmation could not be removed from disk");
+        }
+    }
+}
+
+// ─── After a restart ───────────────────────────────────────────────────
+
+/// What the stored rows mean at start-up.
+#[derive(Default)]
+struct Recovered {
+    /// The newest flow still waiting for a yes: (token, the question).
+    card: Option<(String, String)>,
+    /// An approved send whose end is not known.
+    unclear_send: bool,
+}
+
+const UNCLEAR_AFTER_RESTART: &str =
+    "Before I restarted I was sending a WhatsApp message and don't know whether it went, sir. Please check WhatsApp before asking again.";
+
+/// Read what a restart left behind. Nothing runs here: waiting flows are only put back to wait.
+fn recover(dir: &Path, now: i64) -> Recovered {
+    let rows = crate::memcore::with_store(dir, |s| {
+        s.checkpoint_sweep(now, PENDING_TTL.as_secs() as i64);
+        s.checkpoint_rows()
+    })
+    .unwrap_or_default();
+    let mut out = Recovered::default();
+    // newest first: only one card can be shown
+    for row in rows.into_iter().rev() {
+        if OWN.lock().unwrap_or_else(|e| e.into_inner()).contains(&row.nonce) {
+            continue;
+        }
+        let waiting = row.state == CHECKPOINT_PENDING;
+        let restored = (waiting && out.card.is_none())
+            .then(|| serde_json::from_str::<SavedRun>(&row.run_json).ok())
+            .flatten()
+            .and_then(|saved| FlowRun::restore(saved, builtin()));
+        if let Some(run) = restored {
+            if let Next::Confirm { read_back, .. } = run.next_action() {
+                PENDING
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(row.nonce.clone(), Pending { run, created: Instant::now(), store: Some(dir.to_path_buf()) });
+                out.card = Some((row.nonce, read_back));
+                continue;
+            }
+        }
+        if !waiting {
+            // only a flow with a send leaves something to check
+            out.unclear_send |= builtin()
+                .iter()
+                .any(|f| f.id == row.flow_id && f.steps.iter().any(|s| s.cap == "whatsapp.send"));
+        }
+        crate::memcore::with_store(dir, |s| s.checkpoint_delete(&row.nonce));
+    }
+    out
+}
+
+/// What the confirmation card and the frontend hand back to `orchestrator_mcp_confirm`.
+fn pending_payload(cap: &str, nonce: &str) -> serde_json::Value {
+    serde_json::json!({
+        "kind": "mcp",
+        "server": CONFIRM_SERVER,
+        "tool": cap,
+        "params": { "nonce": nonce },
+        "transcript": "",
+    })
+}
+
+/// A little after start-up: show a waiting confirmation again as a silent card (no speech, no microphone), and say
+/// once if an approved send may not have finished.
+pub(crate) fn restore_after_start<R: Runtime>(app: AppHandle<R>) {
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        let Ok(dir) = app.path().app_data_dir() else { return };
+        let found = recover(&dir, unix_now());
+        if found.unclear_send {
+            crate::proactive_policy::submit(
+                &app,
+                format!("flow_unclear_{}", unix_now()),
+                UNCLEAR_AFTER_RESTART.to_string(),
+                crate::google::types::AlertUrgency::High,
+            );
+        }
+        let Some((nonce, question)) = found.card else { return };
+        let cap = PENDING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&nonce)
+            .and_then(|p| match p.run.next_action() {
+                Next::Confirm { cap, .. } => Some(cap),
+                _ => None,
+            });
+        let Some(cap) = cap else { return };
+        let payload = serde_json::json!({
+            "requestId": format!("flow-restored-{}", unix_now()),
+            "prompt": question,
+            "command": pending_payload(cap, &nonce),
+        });
+        tracing::info!("[FLOW] a confirmation from before the restart is waiting on a card");
+        if let Err(e) = crate::commands::show_sidebar_with_confirmation(app.clone(), "Action Confirmation".to_string(), question, payload).await {
+            tracing::warn!("[FLOW] the restored confirmation card failed to open: {e}");
+        }
+    });
 }
 
 // ─── Entry points ──────────────────────────────────────────────────────
@@ -276,6 +440,11 @@ fn finish<R: Runtime>(app: &AppHandle<R>, request_id: &str, text: String) {
 pub(crate) async fn resume<R: Runtime>(app: &AppHandle<R>, request_id: String, params: serde_json::Value) -> Result<serde_json::Value, String> {
     let nonce = params.get("nonce").and_then(|v| v.as_str()).unwrap_or("");
     match take(nonce) {
+        Taken::NotSafe => {
+            tracing::warn!("[FLOW] confirmation not recorded on disk, nothing was done");
+            finish(app, &request_id, "I couldn't safely record that, sir, so I didn't do it. Please try again.".into());
+            Ok(serde_json::json!({ "ok": false, "notSafe": true }))
+        }
         Taken::Unknown => {
             tracing::info!("[FLOW] confirmation ignored: nothing is waiting for it (already used, discarded or unknown)");
             Ok(serde_json::json!({ "ok": false, "unknown": true }))
@@ -285,12 +454,33 @@ pub(crate) async fn resume<R: Runtime>(app: &AppHandle<R>, request_id: String, p
             finish(app, &request_id, "That was a while ago, sir, so I didn't do it. Ask me again.".into());
             Ok(serde_json::json!({ "ok": false, "expired": true }))
         }
-        Taken::Ready(mut run) => {
+        Taken::Ready(mut run, store) => {
+            // checked again: a card restored after a restart may find the bridge gone
+            if let Next::Confirm { cap, .. } = run.next_action() {
+                if let Err(line) = precheck(cap).await {
+                    if let Some(dir) = &store {
+                        settle(dir, nonce, false);
+                    }
+                    finish(app, &request_id, line);
+                    return Ok(serde_json::json!({ "ok": false }));
+                }
+            }
+            let sends = run.waiting_inputs().is_some_and(|i| i.contains_key("number"));
             run.approve();
             tracing::info!("[FLOW] confirmed, resuming");
             // A fresh cancel flag under the same request id: "stop" from here on reaches the remaining steps.
             let cancel = orchestrator::install_new_request_with_id(request_id.clone(), Subsystem::Mcp);
-            match drive(app, run, request_id.clone(), cancel, Vec::new()).await {
+            let outcome = drive(app, run, request_id.clone(), cancel, Vec::new()).await;
+            if let Some(dir) = &store {
+                // a stop during a send, or an answer that never came, leaves it unknown whether the message went
+                let unclear = match &outcome {
+                    Outcome::Say(text) => text.contains(&crate::mcp_client::unconfirmed_reason(crate::mcp_client::McpServer::WhatsApp)),
+                    Outcome::Stopped => sends,
+                    Outcome::Asked => false,
+                };
+                settle(dir, nonce, unclear);
+            }
+            match outcome {
                 Outcome::Say(text) => finish(app, &request_id, text),
                 Outcome::Stopped => {
                     orchestrator::emit(app, &OrchestratorEvent::Done { request_id: request_id.clone() });
@@ -361,14 +551,11 @@ async fn drive<R: Runtime>(app: &AppHandle<R>, mut run: FlowRun, request_id: Str
                 }
                 let prompt = if said.is_empty() { read_back } else { format!("{} {}", said.join(" "), read_back) };
                 supersede_waiting_send(&run);
-                let nonce = stash(run);
-                let pending = serde_json::json!({
-                    "kind": "mcp",
-                    "server": CONFIRM_SERVER,
-                    "tool": cap,
-                    "params": { "nonce": nonce },
-                    "transcript": "",
-                });
+                let Some(nonce) = stash(app.path().app_data_dir().ok().as_deref(), run) else {
+                    said.push("I couldn't prepare a safe confirmation, sir, so I haven't done it.".into());
+                    return Outcome::Say(said.join(" "));
+                };
+                let pending = pending_payload(cap, &nonce);
                 orchestrator::emit(app, &OrchestratorEvent::Confirm { prompt: prompt.clone(), request_id: request_id.clone(), command: pending.clone() });
                 let payload = serde_json::json!({ "requestId": request_id, "prompt": prompt, "command": pending });
                 if let Err(e) = crate::commands::show_sidebar_with_confirmation(app.clone(), "Action Confirmation".to_string(), prompt, payload).await {
@@ -590,8 +777,8 @@ mod tests {
     #[test]
     fn a_confirmation_token_works_once() {
         let _g = serial();
-        let nonce = stash(paused());
-        assert!(matches!(take(&nonce), Taken::Ready(_)));
+        let nonce = stash(None, paused()).unwrap();
+        assert!(matches!(take(&nonce), Taken::Ready(_, None)));
         assert!(matches!(take(&nonce), Taken::Unknown), "a second yes (card click plus spoken yes) finds nothing");
     }
 
@@ -600,8 +787,8 @@ mod tests {
         let _g = serial();
         assert!(matches!(take("not-a-token"), Taken::Unknown));
         assert!(matches!(take(""), Taken::Unknown));
-        let a = stash(paused());
-        let b = stash(paused());
+        let a = stash(None, paused()).unwrap();
+        let b = stash(None, paused()).unwrap();
         assert_ne!(a, b);
         assert_eq!(a.len(), 32);
     }
@@ -609,10 +796,10 @@ mod tests {
     #[test]
     fn an_old_confirmation_expires_and_a_no_discards_it() {
         let _g = serial();
-        let old = stash_at(paused(), Instant::now() - PENDING_TTL - Duration::from_secs(5));
+        let old = stash_at(None, paused(), Instant::now() - PENDING_TTL - Duration::from_secs(5)).unwrap();
         assert!(matches!(take(&old), Taken::Expired));
         assert!(matches!(take(&old), Taken::Unknown), "an expired token is gone too");
-        let nonce = stash(paused());
+        let nonce = stash(None, paused()).unwrap();
         discard(&nonce);
         assert!(matches!(take(&nonce), Taken::Unknown));
     }
@@ -620,14 +807,14 @@ mod tests {
     #[test]
     fn expired_entries_are_swept_when_a_new_one_is_stashed() {
         let _g = serial();
-        let old = stash_at(paused(), Instant::now() - PENDING_TTL - Duration::from_secs(5));
-        let _fresh = stash(paused());
+        let old = stash_at(None, paused(), Instant::now() - PENDING_TTL - Duration::from_secs(5)).unwrap();
+        let _fresh = stash(None, paused());
         assert!(!PENDING.lock().unwrap().contains_key(&old));
     }
 
     #[test]
     fn contacts_resolve_to_a_number_or_say_why_not() {
-        let dir = std::env::temp_dir().join(format!("nexus_flow_contacts_{}", new_nonce()));
+        let dir = std::env::temp_dir().join(format!("nexus_flow_contacts_{}", new_nonce().unwrap()));
         std::fs::create_dir_all(&dir).unwrap();
         // no book at all: asks for a number instead of guessing
         let err = resolve_contact(&dir, "ravi").unwrap_err();
@@ -648,6 +835,170 @@ mod tests {
         let msg = serde_json::json!({"payload": {"headers": [{"name": "From", "value": "\"Acme Events\" <hello@acme.example>"}]}});
         assert_eq!(sender_label(&msg), "an email from Acme Events");
         assert_eq!(sender_label(&serde_json::json!({})), "an email");
+    }
+}
+
+#[cfg(test)]
+mod restart_tests {
+    use super::*;
+
+    static GUARD: Mutex<()> = Mutex::new(());
+
+    /// Both test modules use the one pending map.
+    fn serial() -> std::sync::MutexGuard<'static, ()> {
+        GUARD.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn dir() -> PathBuf {
+        let d = std::env::temp_dir().join(format!("nexus_flow_ckpt_{}", new_nonce().unwrap()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn waiting_send() -> FlowRun {
+        let flow = builtin().iter().find(|f| f.id == "mail_then_whatsapp").cloned().unwrap();
+        let said = |k: &str, v: &str| (k.to_string(), v.to_string());
+        let slots = BTreeMap::from([said("contact", "Ravi"), said("contact_number", "919876543210"), said("body", "see you")]);
+        let mut run = FlowRun::new(flow, &slots);
+        let mail = |k: &str| (k.to_string(), Value { text: "m".into(), trust: Trust::Derived, origin: "an email".into() });
+        run.record(BTreeMap::from([mail("summary"), mail("ref")]));
+        run
+    }
+
+    /// The process ends: memory is gone, the file stays.
+    fn restart(d: &Path, nonce: &str) {
+        PENDING.lock().unwrap().remove(nonce);
+        OWN.lock().unwrap().remove(nonce);
+        crate::memcore::forget_cached_store(d);
+    }
+
+    fn rows(d: &Path) -> usize {
+        crate::memcore::with_store(d, |s| s.checkpoint_rows().len()).unwrap()
+    }
+
+    #[test]
+    fn a_confirmation_comes_back_as_a_card_runs_once_and_is_only_reported_after_that() {
+        let _g = serial();
+        let d = dir();
+        let nonce = stash(Some(&d), waiting_send()).unwrap();
+        restart(&d, &nonce);
+        assert!(matches!(take(&nonce), Taken::Unknown), "nothing can be taken before it is read back");
+        let found = recover(&d, unix_now());
+        let (token, question) = found.card.expect("a card");
+        assert_eq!(token, nonce);
+        assert!(question.contains("919876543210") && question.contains("see you"), "{question}");
+        assert!(!found.unclear_send);
+        assert!(matches!(take(&nonce), Taken::Ready(_, Some(_))));
+        assert!(matches!(take(&nonce), Taken::Unknown), "a second click");
+        // NEXUS dies before the send reports back
+        restart(&d, &nonce);
+        let found = recover(&d, unix_now());
+        assert!(found.card.is_none() && found.unclear_send);
+        assert!(matches!(take(&nonce), Taken::Unknown));
+        assert_eq!(rows(&d), 0);
+        assert!(!recover(&d, unix_now()).unclear_send, "said once");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn what_this_run_started_is_left_alone_by_the_start_up_recovery() {
+        let _g = serial();
+        let d = dir();
+        let nonce = stash(Some(&d), waiting_send()).unwrap();
+        let found = recover(&d, unix_now());
+        assert!(found.card.is_none() && !found.unclear_send);
+        assert!(matches!(take(&nonce), Taken::Ready(..)));
+        // it is sending now: recovery must not report it or remove its row
+        assert!(!recover(&d, unix_now()).unclear_send);
+        assert_eq!(rows(&d), 1);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_finished_or_refused_confirmation_leaves_nothing_behind() {
+        let _g = serial();
+        let d = dir();
+        let nonce = stash(Some(&d), waiting_send()).unwrap();
+        assert!(matches!(take(&nonce), Taken::Ready(..)));
+        settle(&d, &nonce, false);
+        assert_eq!(rows(&d), 0);
+        let no = stash(Some(&d), waiting_send()).unwrap();
+        discard(&no);
+        restart(&d, &no);
+        let found = recover(&d, unix_now());
+        assert!(found.card.is_none() && !found.unclear_send);
+        let unclear = stash(Some(&d), waiting_send()).unwrap();
+        assert!(matches!(take(&unclear), Taken::Ready(..)));
+        settle(&d, &unclear, true);
+        restart(&d, &unclear);
+        assert!(recover(&d, unix_now()).unclear_send);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn expired_erased_and_surplus_confirmations_do_not_run() {
+        let _g = serial();
+        let d = dir();
+        let old = stash(Some(&d), waiting_send()).unwrap();
+        restart(&d, &old);
+        assert!(recover(&d, unix_now() + PENDING_TTL.as_secs() as i64 + 2).card.is_none());
+        assert_eq!(rows(&d), 0);
+        let erased = stash(Some(&d), waiting_send()).unwrap();
+        crate::memcore::wipe(&d);
+        assert!(matches!(take(&erased), Taken::Unknown), "forget everything also forgets what was waiting");
+        let _ = std::fs::remove_dir_all(&d);
+        // a fresh folder: in tests a wipe keeps its new key in memory only, so it cannot be reopened
+        let d = dir();
+        let first = stash(Some(&d), waiting_send()).unwrap();
+        let second = stash(Some(&d), waiting_send()).unwrap();
+        restart(&d, &first);
+        restart(&d, &second);
+        let (shown, _) = recover(&d, unix_now() + 1).card.expect("one card");
+        assert_eq!(rows(&d), 1, "only the one on screen is kept");
+        assert!(shown == first || shown == second);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_yes_that_cannot_be_recorded_does_nothing_and_can_be_repeated() {
+        let _g = serial();
+        let d = dir();
+        let nonce = stash(Some(&d), waiting_send()).unwrap();
+        let file = crate::memory::resolve_memory_dir(&d).join("memcore.enc");
+        let bytes = std::fs::read(&file).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir_all(file.join("in_the_way")).unwrap();
+        assert!(matches!(take(&nonce), Taken::NotSafe));
+        std::fs::remove_dir_all(&file).unwrap();
+        std::fs::write(&file, bytes).unwrap();
+        assert!(matches!(take(&nonce), Taken::Ready(..)));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn with_memory_switched_off_a_confirmation_stays_in_memory() {
+        let _g = serial();
+        let d = dir();
+        std::fs::write(d.join("settings.json"), r#"{"memcore": false}"#).unwrap();
+        let nonce = stash(Some(&d), waiting_send()).unwrap();
+        assert!(!crate::memory::resolve_memory_dir(&d).join("memcore.enc").exists());
+        assert!(matches!(take(&nonce), Taken::Ready(_, None)));
+        assert!(matches!(take(&nonce), Taken::Unknown));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_restored_card_is_silent_and_the_start_up_calls_it() {
+        let src = include_str!("live.rs").split("#[cfg(test)]").next().unwrap();
+        let body = src.split("pub(crate) fn restore_after_start").nth(1).unwrap().split("// ─── Entry points").next().unwrap();
+        assert!(body.contains("show_sidebar_with_confirmation"));
+        for aloud in ["OrchestratorEvent::Confirm", "speak_prompt", "say_and_finish", "run_cap", "drive("] {
+            assert!(!body.contains(aloud), "{aloud}");
+        }
+        assert!(include_str!("../lib.rs").contains("flows::live::restore_after_start(app.handle().clone());"));
+        let resume = src.split("pub(crate) async fn resume").nth(1).unwrap().split("fn cap_timeout_for").next().unwrap();
+        let (take_at, check_at, drive_at) = (resume.find("take(nonce)").unwrap(), resume.find("precheck(cap)").unwrap(), resume.find("drive(app").unwrap());
+        assert!(take_at < check_at && check_at < drive_at && drive_at < resume.find("settle(dir, nonce, unclear)").unwrap());
     }
 }
 

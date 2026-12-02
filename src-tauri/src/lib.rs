@@ -951,6 +951,7 @@ pub fn run() {
                 memcore::session::at_boot(&app_data, chrono::Utc::now().timestamp());
                 memcore::session::start_recorder(app_data.clone());
                 action_kernel::startup(&app_data); // age purge of the trash, audit prune, folder aliases
+                command_center::sweep_checkpoints_at_start(&app_data); // records of multi-step commands a crash left
                 memcore::session::install_session_end_hook(app_data.clone());
                 crate::boot::mark("setup_memory_done");
                 agent_specs::ensure_example(&app_data);
@@ -991,6 +992,7 @@ pub fn run() {
             memcore::review::start_reviewer(app.handle().clone()); // optional, default off: suggests profile facts for approval
             notify_hub::restore_ledger(&app.handle().clone());
             memcore::scheduler::start(app.handle().clone()); // timetable slot reminders
+            flows::live::restore_after_start(app.handle().clone()); // a confirmation that waited through a restart
             memcore::mailwatch::start(app.handle().clone()); // Gmail history.list watcher (idle until Google is connected)
             memcore::github_watch::start(app.handle().clone()); // GitHub Actions watcher (idle until GitHub token present)
             memcore::deploy_watch::start(app.handle().clone()); // Deploy watcher (idle until deploy tokens present)

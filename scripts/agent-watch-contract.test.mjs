@@ -33,10 +33,10 @@ for (const name of ['OPENCODE','KILO']) test(`${name} actual plugin preserves id
  const marker=`const ${name}_PLUGIN_TEMPLATE: &str = r###"`;
  const raw=text.split(marker)[1]?.split('"###;')[0];assert.ok(raw);
  const posts=[];
- const source=raw.replace('export const NexusAgentEvent','const NexusAgentEvent').replace(/export default[^;]+;/g,'');
+ const source=raw.replace(/export default[^;]+;/g,'');
  const context=vm.createContext({process:{env:{NEXUS_WATCH_ID:'owned-1'}},AbortSignal,
   fetch:async(url,request)=>{posts.push({url,body:JSON.parse(request.body)});}});
- const factory=vm.runInContext(source+`; ${name==='KILO'?'server':'NexusAgentEvent'}`,context);
+ const factory=vm.runInContext(source+`; server`,context);
  const client={session:{get:async({path})=>{if(path.id==='unknown')throw Error('offline');return{data:{parentID:path.id==='child'?'root':undefined}};},messages:async()=>({data:[]})}};
  const hooks=await factory({client});
  for(const sessionID of ['root','child','unknown']) {
@@ -48,4 +48,42 @@ for (const name of ['OPENCODE','KILO']) test(`${name} actual plugin preserves id
  assert.deepEqual(posts.map(p=>p.body.session_id),['root','root','root']);
  assert.ok(posts.every(p=>p.body.nexus_watch_id==='owned-1'));
  assert.equal(posts[0].body.event_id,'user:m1');
+});
+test('OpenCode 2 loads the plugin and reports the turn, each tool, the wait and the reply',async()=>{
+ const raw=read('src-tauri/src/agent_hooks.rs').split('const OPENCODE_PLUGIN_TEMPLATE: &str = r###"')[1].split('"###;')[0];
+ // the shape OpenCode 2 demands: a default export with an id and a setup function
+ const source=raw.replace('export default','globalThis.plugin =');
+ const posts=[];
+ const context=vm.createContext({process:{env:{}},AbortSignal,AbortController,
+  fetch:async(url,request)=>{posts.push({event:url.split('event=')[1],body:JSON.parse(request.body)});}});
+ vm.runInContext(source,context);
+ assert.equal(context.plugin.id,'nexus-agent-event');
+ assert.equal(typeof context.plugin.setup,'function');
+ const call=(sessionID,type,data={})=>({type,data:{sessionID,...data}});
+ const events=['root','child','unknown'].flatMap(s=>[
+  call(s,'session.execution.started'),
+  call(s,'session.tool.input.started',{id:'t1',name:'bash'}),
+  call(s,'session.tool.called',{id:'t1',input:{command:'cargo test',content:'SECRET FILE TEXT'}}),
+  call(s,'session.tool.success',{id:'t1'}),
+  call(s,'permission.asked'),
+  call(s,'session.text.ended',{text:'All tests passed.'}),
+  call(s,'session.execution.succeeded'),
+ ]);
+ let asked;
+ let finished;
+ const done=new Promise(r=>{finished=r;});
+ const dispose=context.plugin.setup({location:{directory:'D:/work'},
+  session:{get:async({sessionID})=>{if(sessionID==='unknown')throw Error('offline');return{data:{parentID:sessionID==='child'?'root':undefined}};}},
+  event:{subscribe:(input)=>{asked=input;return(async function*(){yield* events;finished();})();}}});
+ assert.equal(typeof dispose,'function');
+ await done;
+ assert.ok(events.every(e=>asked.types.includes(e.type)),'every handled event is subscribed');
+ assert.deepEqual(posts.map(p=>p.event.split('&')[0]),['start','pretool','posttool','notification','stop']);
+ assert.ok(posts.every(p=>p.body.session_id==='root'&&p.body.cwd==='D:/work'));
+ assert.deepEqual(posts[1].body.tool_input,{command:'cargo test'},'file contents are never sent');
+ assert.equal(posts[1].body.tool_name,'bash');
+ assert.equal(posts[4].body.status,'succeeded');
+ assert.equal(posts[4].body.last_assistant_message,'All tests passed.');
+ dispose();
+ assert.ok(asked.signal.aborted);
 });

@@ -457,11 +457,6 @@ async function handle(ev: ServerEvent): Promise<void> {
       try {
         // Hide the loading overlay immediately — the result is here.
         useAssistant.getState().setLoadingVisible(false);
-        // We add a small delay before showing the sidebar/orb to give
-        // the OS compositor time to remove the loading overlay from the
-        // screen, ensuring the loading animation is gone before the
-        // response appears — no visual overlap or divergence.
-        await new Promise((r) => setTimeout(r, 120));
         console.log("[NEXUS] handle result: pendingQuery=" + pendingQuery + " dataLen=" + (ev.data?.length || 0) + " hasAnalysis=" + ((ev as any).analysis !== undefined) + " hasDialogState=" + (ev.dialogState !== undefined && ev.dialogState !== null));
         // Capture whether this was a long-running query BEFORE clearing the flag.
         // Used to decide whether to say "Here is the analysis, sir" prefix.

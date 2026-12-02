@@ -73,6 +73,24 @@ pub fn action_spec(intent: &ParsedIntent) -> ActionSpec {
     }
 }
 
+/// What a command from away from the laptop (Telegram) may do. An allow list: a kind of action not named here,
+/// including any added later, is refused. Writes on it still ask for their yes on the laptop.
+pub fn remote_allows(intent: &ParsedIntent) -> bool {
+    matches!(
+        intent,
+        ParsedIntent::OpenApp { .. } | ParsedIntent::OpenUrl { .. } | ParsedIntent::Search { .. }
+            | ParsedIntent::SetAppWebPref { .. } | ParsedIntent::ClearAppWebPref { .. }
+            | ParsedIntent::WhatsappChat { .. }
+            | ParsedIntent::MediaPlayPause | ParsedIntent::MediaNext
+            | ParsedIntent::MediaPrevious | ParsedIntent::MediaStop
+            | ParsedIntent::Greeting { .. } | ParsedIntent::NeedMoreInfo { .. } | ParsedIntent::Unknown { .. }
+            | ParsedIntent::AnalyseRepo { .. } | ParsedIntent::AnalysePr { .. }
+            | ParsedIntent::AnalyseLatestPr { .. } | ParsedIntent::CheckBranch { .. }
+            | ParsedIntent::OrderFood { .. } | ParsedIntent::SearchProduct { .. }
+            | ParsedIntent::SendWhatsAppMessage { .. }
+    )
+}
+
 /// NLU labels are data, not executable authority. New labels need an explicit
 /// entry here and a corresponding dispatcher before they can run.
 pub fn supported_nlu_label(label: &str) -> bool {

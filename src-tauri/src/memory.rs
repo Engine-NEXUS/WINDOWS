@@ -75,6 +75,35 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> bool {
     ok
 }
 
+/// Like `atomic_write`, but the bytes are on the disk before they replace the old file, and the old file is never
+/// removed first: `false` leaves it exactly as it was. For what must survive a crash (a claimed confirmation).
+pub(crate) fn atomic_write_durable(path: &Path, bytes: &[u8]) -> bool {
+    use std::io::Write;
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".durable.tmp");
+    let tmp = PathBuf::from(tmp);
+    let written = std::fs::File::create(&tmp).and_then(|mut f| {
+        f.write_all(bytes)?;
+        f.sync_all()
+    });
+    if written.is_ok() {
+        // a scanner or indexer may hold the target for a moment
+        for attempt in 0..5 {
+            if attempt > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            if std::fs::rename(&tmp, path).is_ok() {
+                return true;
+            }
+        }
+    }
+    let _ = std::fs::remove_file(&tmp);
+    false
+}
+
 /// Atomic JSON write (pretty-printed).
 pub(crate) fn write_json(path: &Path, v: &serde_json::Value) -> bool {
     match serde_json::to_string_pretty(v) {
@@ -1320,5 +1349,31 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "two");
         assert!(!d.join("x.json.tmp").exists());
         let _ = std::fs::remove_dir_all(&d);
+    }
+}
+
+#[cfg(test)]
+mod durable_write_tests {
+    #[test]
+    fn a_durable_write_replaces_the_file_or_leaves_it_alone() {
+        let dir = std::env::temp_dir().join(format!("nexus_durable_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = dir.join("a.bin");
+        assert!(super::atomic_write_durable(&file, b"one"));
+        assert!(super::atomic_write_durable(&file, b"two"));
+        assert_eq!(std::fs::read(&file).unwrap(), b"two");
+        // a target that cannot be replaced: refused, nothing removed, no temporary file left
+        let blocked = dir.join("blocked");
+        std::fs::create_dir_all(blocked.join("kept")).unwrap();
+        assert!(!super::atomic_write_durable(&blocked, b"three"));
+        assert!(blocked.join("kept").exists());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2, "the file and the blocked folder only");
+        // the bytes are synced before they replace anything, and the old file is never removed first
+        let src = include_str!("memory.rs");
+        let body = src.split("fn atomic_write_durable").nth(1).unwrap().split("\n/// Atomic JSON write").next().unwrap();
+        assert!(body.find("sync_all()").unwrap() < body.find("std::fs::rename").unwrap());
+        assert_eq!(body.matches("remove_file").count(), 1);
+        assert!(body.find("remove_file(&tmp)").is_some());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

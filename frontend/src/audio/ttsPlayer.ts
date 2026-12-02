@@ -1,5 +1,6 @@
 import { useAssistant } from "../store/assistant";
 import { invoke } from "@tauri-apps/api/core";
+import { emit } from "@tauri-apps/api/event";
 import { clearSpeechStage } from "./speechStage";
 import { decideSpeech } from "./speechArbiter";
 import { clearCaptionSchedule } from "./captionScheduler";
@@ -318,7 +319,6 @@ export const CURATED_VOICES: VoiceOption[] = [
 
 async function emitTtsEvent(event: string): Promise<void> {
   try {
-    const { emit } = await import("@tauri-apps/api/event");
     await emit(event);
   } catch {
     // Ignore outside Tauri
@@ -327,7 +327,6 @@ async function emitTtsEvent(event: string): Promise<void> {
 
 async function isMeetingActive(): Promise<boolean> {
   try {
-    const { invoke } = await import("@tauri-apps/api/core");
     return await invoke<boolean>("meeting_active");
   } catch {
     return false;
@@ -336,7 +335,6 @@ async function isMeetingActive(): Promise<boolean> {
 
 async function getSavedSettings(): Promise<any> {
   try {
-    const { invoke } = await import("@tauri-apps/api/core");
     return await invoke("get_settings");
   } catch {
     return null;
@@ -367,7 +365,6 @@ export async function playKokoro(
   void emitTtsEvent("tts-started");
   rustTtsPlaying = true;  // Track that Rust TTS is playing
   try {
-    const { invoke } = await import("@tauri-apps/api/core");
     // speak_text handles its own thread for rodio playback
     // This await resolves when rodio playback completes
     await invoke("speak_text", {
@@ -422,7 +419,7 @@ export async function speak(text: string, onEnd?: () => void, intent?: SpeechInt
   if (deferred) return deferred;
 
   try {
-  const meeting = await isMeetingActive();
+  const [meeting, settings] = await Promise.all([isMeetingActive(), getSavedSettings()]);
   if (activeIntent !== ticket) return;
   if (meeting) {
     console.log("[TTS] Suppressed — meeting mode active");
@@ -451,13 +448,6 @@ export async function speak(text: string, onEnd?: () => void, intent?: SpeechInt
   const myGen = ttsGeneration;
   await stop;
   if (ttsGeneration !== myGen) return;
-
-  const settings = await getSavedSettings();
-  // Check if barge-in happened during the async getSavedSettings call
-  if (ttsGeneration !== myGen) {
-    console.log("[TTS] skipped — barge-in during setup");
-    return;
-  }
 
   // Use Edge TTS voice (cloud) — this is the primary engine.
   // The old default "af_sky" was a Kokoro voice ID that Edge TTS rejects,
