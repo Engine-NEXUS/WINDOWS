@@ -220,3 +220,4 @@ frontend/public/hand/
 **/.dev.vars
 .wrangler/
 eval_set/
+docs/testing/icon-audit-out/
