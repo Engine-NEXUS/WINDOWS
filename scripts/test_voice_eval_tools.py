@@ -72,6 +72,42 @@ class PlanTests(unittest.TestCase):
             self.assertIn(must, phrases)
 
 
+class FriendRecordingTests(unittest.TestCase):
+    def test_500_takes_split_evenly_with_unique_ids(self):
+        plan = vs.build_plan("wake", "friend1", "set1", "mic", target=500)
+        self.assertEqual(len(plan), 500)
+        self.assertEqual(len({i["id"] for i in plan}), 500)
+        per = [sum(1 for i in plan if i["phrase"] == p) for p in vs.WAKE_PHRASES]
+        self.assertEqual(sorted(per), [166, 167, 167])
+        self.assertEqual({i["condition"] for i in plan}, {c[0] for c in vs.WAKE_CONDITIONS})
+        near = sum(1 for i in plan if i["condition"] == "near-normal")
+        self.assertTrue(150 <= near <= 180, near)  # a third, as in the 90-take plan
+
+    def test_without_a_target_the_plan_is_unchanged_and_a_tiny_target_is_refused(self):
+        self.assertEqual(len(vs.build_plan("wake", "o", "s", "m")), 90)
+        with self.assertRaises(ValueError):
+            vs.build_plan("wake", "o", "s", "m", target=5)
+
+    def test_like_app_keeps_every_third_sample_of_the_channel_average(self):
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("numpy not installed")
+        a = np.arange(24, dtype="float32").reshape(12, 2)
+        self.assertEqual(list(vs.like_app(a)), [0.5, 6.5, 12.5, 18.5])
+
+    def test_unusable_takes_are_named(self):
+        def pcm(parts):
+            return b"".join(struct.pack("<h", amp if i % 2 else -amp) for ms, amp in parts for i in range(ms * 16))
+        good = pcm([(900, 20), (600, 6000), (1000, 20)])
+        self.assertIsNone(vs.take_problem(good))
+        self.assertIn("nothing", vs.take_problem(pcm([(2500, 20)])))
+        self.assertIn("clipped", vs.take_problem(pcm([(900, 20), (600, 32767), (1000, 20)])))
+        late = pcm([(2000, 20), (500, 6000)])
+        self.assertIn("past the end", vs.take_problem(late))
+        self.assertIsNone(vs.take_problem(late, quiet_room=False), "a TV may fill the end")
+
+
 class TrainPurposeTests(unittest.TestCase):
     def test_train_plan_is_marked_and_limited(self):
         plan = vs.build_plan("wake", "friend1", "s9", "mic", purpose="train")

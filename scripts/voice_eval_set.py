@@ -145,7 +145,7 @@ def _row(item_id, kind, phrase, speaker, session, device, accent, env, dist, vol
     return Item(row)
 
 
-def build_plan(section, speaker, session, device, accent="unspecified", purpose="eval"):
+def build_plan(section, speaker, session, device, accent="unspecified", purpose="eval", target=None):
     """All recording slots for one speaker + section, in a stable order.
 
     purpose="train": only the wake / negative sections, split="train", ids prefixed "trn-"."""
@@ -156,7 +156,7 @@ def build_plan(section, speaker, session, device, accent="unspecified", purpose=
     if purpose == "train" and section not in ("wake", "negative"):
         raise ValueError("training recordings cover only the wake and negative sections "
                          "(use record_wake_samples.py background for room noise)")
-    items = _plan_items(section, speaker, session, device, accent)
+    items = _plan_items(section, speaker, session, device, accent, target)
     if purpose == "train":
         for it in items:
             it["id"] = "trn-" + it["id"]
@@ -164,11 +164,30 @@ def build_plan(section, speaker, session, device, accent="unspecified", purpose=
     return items
 
 
-def _plan_items(section, speaker, session, device, accent):
+def wake_takes(target=None):
+    """[(phrase, [takes per WAKE_CONDITIONS row])]. With `target`, that many recordings in all, split evenly
+    between the phrases and in the same proportions between the conditions."""
+    base = [c[4] for c in WAKE_CONDITIONS]
+    if target is None:
+        return [(p, list(base)) for p in WAKE_PHRASES]
+    if target < len(WAKE_PHRASES) * len(base):
+        raise ValueError(f"--target must be at least {len(WAKE_PHRASES) * len(base)}")
+    out = []
+    for i, phrase in enumerate(WAKE_PHRASES):
+        total = target // len(WAKE_PHRASES) + (1 if i < target % len(WAKE_PHRASES) else 0)
+        exact = [total * b / sum(base) for b in base]
+        takes = [int(x) for x in exact]
+        for j in sorted(range(len(base)), key=lambda j: takes[j] - exact[j])[: total - sum(takes)]:
+            takes[j] += 1
+        out.append((phrase, takes))
+    return out
+
+
+def _plan_items(section, speaker, session, device, accent, target=None):
     items = []
     if section == "wake":
-        for phrase in WAKE_PHRASES:
-            for cond, dist, vol, env, takes in WAKE_CONDITIONS:
+        for phrase, per_condition in wake_takes(target):
+            for (cond, dist, vol, env, _), takes in zip(WAKE_CONDITIONS, per_condition):
                 for t in range(1, takes + 1):
                     iid = f"{speaker}-{session}-wake-{slug(phrase)}-{cond}-{t:02d}"
                     items.append(_row(iid, "wake", phrase, speaker, session, device, accent, env, dist, vol,
@@ -310,6 +329,45 @@ def summarize(rows):
 
 # ─── Recording (needs sounddevice) ───────────────────────────────────────
 
+MASTER_RATE = 48000
+
+
+def like_app(samples48):
+    """What the app does to 48 kHz microphone audio: average the channels, keep every third sample, no filter."""
+    mono = samples48.mean(axis=1) if samples48.ndim == 2 else samples48
+    return mono[::MASTER_RATE // SAMPLE_RATE]
+
+
+def take_problem(pcm16, quiet_room=True):
+    """Why a spoken take is probably unusable, or None. `pcm16`: 16 kHz mono bytes."""
+    import array
+    a = array.array("h")
+    a.frombytes(pcm16)
+    if sys.byteorder == "big":
+        a.byteswap()
+    frame = SAMPLE_RATE // 50  # 20 ms
+    rms = [(sum(float(s) * s for s in a[i:i + frame]) / frame) ** 0.5 / 32768.0
+           for i in range(0, len(a) - frame + 1, frame)]
+    if not rms or max(rms) < 0.004:
+        return "nothing was heard (too quiet, or you spoke too late)"
+    if sum(1 for s in a if abs(s) >= 32700) > len(a) * 0.001:
+        return "too loud, the sound is clipped"
+    if quiet_room and sum(rms[-5:]) / 5 > max(0.01, 0.3 * max(rms)):
+        return "the word runs past the end, say it straight after pressing Enter"
+    return None
+
+
+def _record_like_app(seconds):
+    """(16 kHz bytes as the app would hear them, untouched 48 kHz mono bytes to compare against)."""
+    import numpy as np
+    import sounddevice as sd
+    channels = min(2, int(sd.query_devices(kind="input")["max_input_channels"]))  # many microphones are mono
+    data = sd.rec(int(seconds * MASTER_RATE), samplerate=MASTER_RATE, channels=channels, dtype="float32")
+    sd.wait()
+    to_pcm = lambda a: (np.clip(a, -1.0, 1.0) * 32767).astype("<i2").tobytes()
+    return to_pcm(like_app(data)), to_pcm(data.mean(axis=1))
+
+
 def _record(seconds):
     import sounddevice as sd  # lazy: only the recorder needs it
     data = sd.rec(int(seconds * SAMPLE_RATE), samplerate=SAMPLE_RATE, channels=1, dtype="int16")
@@ -317,12 +375,12 @@ def _record(seconds):
     return data.tobytes()
 
 
-def _write_wav(path, pcm16_bytes):
+def _write_wav(path, pcm16_bytes, rate=SAMPLE_RATE):
     path.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(path), "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
-        w.setframerate(SAMPLE_RATE)
+        w.setframerate(rate)
         w.writeframes(pcm16_bytes)
 
 
@@ -352,23 +410,37 @@ def audio_path(root, purpose, item, speaker, session):
 def cmd_record(args):
     root = Path(args.dir)
     session = args.session or datetime.now().strftime("s%Y%m%d")
-    plan = build_plan(args.section, args.speaker, session, args.device, args.accent, purpose=args.purpose)
+    plan = build_plan(args.section, args.speaker, session, args.device, args.accent, purpose=args.purpose,
+                      target=args.target)
     done = {r["id"] for r in read_manifest(root / "manifest.jsonl")}
     todo = [i for i in plan if i["id"] not in done]
     print(f"{len(plan) - len(todo)}/{len(plan)} already recorded; {len(todo)} to go. Ctrl+C to stop - progress is saved.")
     for n, item in enumerate(todo, 1):
         while True:
             input(f"[{n}/{len(todo)}] {_prompt_text(item)}\n    Enter to record, then speak... ")
-            pcm = _record(item["seconds"])
             tmp = audio_path(root, args.purpose, item, args.speaker, session)
+            master = tmp.parent / "master48k" / tmp.name
+            if args.like_app:
+                pcm, raw = _record_like_app(item["seconds"])
+                _write_wav(master, raw, MASTER_RATE)
+            else:
+                pcm = _record(item["seconds"])
             _write_wav(tmp, pcm)
             _, _, _, rms = wav_stats(tmp)
             print(f"    level rms={rms:.4f}" + ("  (very quiet!)" if rms < 0.003 and item["kind"] in ("wake", "command") else ""))
-            ans = input("    [k]eep / [r]etry / [s]kip > ").strip().lower() or "k"
+            problem = None
+            if item["kind"] == "wake":
+                problem = take_problem(pcm, quiet_room=item["environment"] == "quiet")
+            if problem:
+                print(f"    PROBLEM: {problem}")
+            # Enter keeps a good take and repeats a bad one
+            default = "r" if problem else "k"
+            ans = input(f"    [k]eep / [r]etry / [s]kip (Enter = {default}) > ").strip().lower() or default
             if ans.startswith("r"):
                 continue
             if ans.startswith("s"):
                 tmp.unlink(missing_ok=True)
+                master.unlink(missing_ok=True)
                 break
             item["audio"] = str(tmp.relative_to(root)).replace("\\", "/")
             append_manifest(root / "manifest.jsonl", dict(item))
@@ -382,8 +454,12 @@ def cmd_room(args):
     secs = int(args.minutes * 60)
     rid = f"{args.speaker}-{session}-room-{args.environment}-{datetime.now().strftime('%H%M%S')}"
     print(f"Recording {args.minutes} min of '{args.environment}' room audio. Do NOT say the wake word. Ctrl+C aborts.")
-    pcm = _record(secs)
     path = root / "audio" / args.speaker / session / f"{rid}.wav"
+    if args.like_app:
+        pcm, raw = _record_like_app(secs)
+        _write_wav(path.parent / "master48k" / path.name, raw, MASTER_RATE)
+    else:
+        pcm = _record(secs)
     _write_wav(path, pcm)
     row = _row(rid, "room", "", args.speaker, session, args.device, args.accent, args.environment, 150, "normal",
                label="background", seconds=secs, take=1)
@@ -434,6 +510,9 @@ def main(argv=None):
     for name, fn in (("record", cmd_record), ("room", cmd_room)):
         p = sub.add_parser(name)
         p.add_argument("--speaker", required=True, help="stable id, e.g. owner, friend1 (no real names needed)")
+        if name == "record":
+            p.add_argument("--target", type=int, default=None, help="wake section: this many recordings in all")
+        p.add_argument("--like-app", action="store_true", help="record as the app hears (48 kHz cut to 16 kHz), keeping the 48 kHz take")
         p.add_argument("--device", default="unknown-mic", help="e.g. laptop-array, usb-condenser, bt-headset")
         p.add_argument("--accent", default="unspecified")
         p.add_argument("--session", default=None, help="session id (default: today). Use a NEW session per sitting.")

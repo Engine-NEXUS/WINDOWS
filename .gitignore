@@ -230,3 +230,8 @@ src-tauri/target-personal/
 
 # merge leftovers
 docs/testing/runs/desktop-control-offline-20261106/*.log
+
+# wake word recordings made with scripts/record-wake-friend.ps1: voices never go to git
+friend_recordings/
+.venv-record/
+wake-*.zip
